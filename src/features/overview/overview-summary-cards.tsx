@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { motion } from "motion/react"
 import { Card } from "@/components/ui/card"
-import { EASE_OUT } from "@/lib/motion"
+import { SegmentedBar, type Part } from "@/components/ui/charts"
 import { formatCurrency } from "@/lib/format"
 import {
   AllAgreementsModal,
@@ -9,9 +9,42 @@ import {
 } from "@/features/overview/overview-record-modals"
 import type { Agreement, Payment } from "@/types/domain"
 
-/** Percentage of a total, safe when the total is zero (empty dataset). */
-function pct(value: number, total: number): number {
-  return total ? (value / total) * 100 : 0
+/**
+ * Brand tones for status splits, light to dark so neighbours stay distinct
+ * (checked for colour-blind separation on cream).
+ */
+const SPLIT = {
+  waiting: "#a9b9c6",
+  done: "#4f7894",
+  final: "#061633",
+  off: "#d6d3c6",
+}
+
+/** A thin split bar with each status's count and name under it. */
+function StatusSplit({ parts, label }: { parts: Part[]; label: string }) {
+  return (
+    <div>
+      <SegmentedBar parts={parts} ariaLabel={label} />
+      <div
+        className="mt-2 grid text-center text-[11px]"
+        style={{ gridTemplateColumns: `repeat(${parts.length}, 1fr)` }}
+      >
+        {parts.map((part) => (
+          <p
+            key={part.label}
+            className="flex items-center justify-center gap-1.5"
+          >
+            <span
+              className="size-2 shrink-0 rounded-[2px]"
+              style={{ background: part.color }}
+            />
+            <span className="font-bold text-navy">{part.value}</span>
+            <span className="text-deep">{part.label}</span>
+          </p>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /** Payment totals, status breakdown and remaining balance. */
@@ -23,6 +56,8 @@ export function PaymentSummaryCard({ payments }: { payments: Payment[] }) {
   const remaining = payments
     .filter((p) => p.status !== "Paid")
     .reduce((sum, p) => sum + p.amount, 0)
+  const byPayment = (status: Payment["status"]) =>
+    payments.filter((p) => p.status === status).length
 
   return (
     <>
@@ -37,54 +72,22 @@ export function PaymentSummaryCard({ payments }: { payments: Payment[] }) {
               of {payments.length} transactions
             </p>
           </div>
-          <div>
-            <div className="flex h-2.5 overflow-hidden rounded-full">
-              <motion.span
-                className="bg-teal"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(payments.filter((p) => p.status === "Paid").length, payments.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT }}
-              />
-              <motion.span
-                className="bg-deep/60"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(payments.filter((p) => p.status === "Pending").length, payments.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.08 }}
-              />
-              <motion.span
-                className="bg-navy"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(payments.filter((p) => p.status === "Overdue").length, payments.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.16 }}
-              />
-            </div>
-            <div className="mt-2 grid grid-cols-3 text-center text-[11px]">
-              <p>
-                <span className="font-bold text-teal">
-                  {payments.filter((p) => p.status === "Paid").length}
-                </span>{" "}
-                Paid
-              </p>
-              <p>
-                <span className="font-bold text-deep">
-                  {payments.filter((p) => p.status === "Pending").length}
-                </span>{" "}
-                Pending
-              </p>
-              <p>
-                <span className="font-bold text-navy">
-                  {payments.filter((p) => p.status === "Overdue").length}
-                </span>{" "}
-                Overdue
-              </p>
-            </div>
-          </div>
+          <StatusSplit
+            label="Payments by status"
+            parts={[
+              { label: "Paid", value: byPayment("Paid"), color: SPLIT.done },
+              {
+                label: "Pending",
+                value: byPayment("Pending"),
+                color: SPLIT.waiting,
+              },
+              {
+                label: "Overdue",
+                value: byPayment("Overdue"),
+                color: SPLIT.final,
+              },
+            ]}
+          />
           <div className="neu-sm flex justify-between px-3 py-2 text-sm">
             <span className="text-deep">Remaining Balance</span>
             <span className="font-bold">{formatCurrency(remaining)}</span>
@@ -133,68 +136,27 @@ export function AgreementSummaryCard({
               active.
             </p>
           </div>
-          <div>
-            <div className="flex h-2.5 overflow-hidden rounded-full">
-              <motion.span
-                className="bg-deep/60"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(byStatus("Pending"), agreements.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT }}
-              />
-              <motion.span
-                className="bg-teal"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(byStatus("Active"), agreements.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.08 }}
-              />
-              <motion.span
-                className="bg-navy"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(byStatus("Completed"), agreements.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.16 }}
-              />
-              <motion.span
-                className="bg-navy/20"
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${pct(byStatus("Cancelled"), agreements.length)}%`,
-                }}
-                transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.24 }}
-              />
-            </div>
-            <div className="mt-2 grid grid-cols-4 text-center text-[11px]">
-              <p>
-                <span className="font-bold text-deep">
-                  {byStatus("Pending")}
-                </span>{" "}
-                Pending
-              </p>
-              <p>
-                <span className="font-bold text-teal">
-                  {byStatus("Active")}
-                </span>{" "}
-                Active
-              </p>
-              <p>
-                <span className="font-bold text-navy">
-                  {byStatus("Completed")}
-                </span>{" "}
-                Completed
-              </p>
-              <p>
-                <span className="font-bold text-navy/50">
-                  {byStatus("Cancelled")}
-                </span>{" "}
-                Cancelled
-              </p>
-            </div>
-          </div>
+          <StatusSplit
+            label="Agreements by status"
+            parts={[
+              {
+                label: "Pending",
+                value: byStatus("Pending"),
+                color: SPLIT.waiting,
+              },
+              { label: "Active", value: byStatus("Active"), color: SPLIT.done },
+              {
+                label: "Completed",
+                value: byStatus("Completed"),
+                color: SPLIT.final,
+              },
+              {
+                label: "Cancelled",
+                value: byStatus("Cancelled"),
+                color: SPLIT.off,
+              },
+            ]}
+          />
           <div className="neu-sm flex justify-between px-3 py-2 text-sm">
             <span className="text-deep">Completed Agreements</span>
             <span className="font-bold">{byStatus("Completed")}</span>

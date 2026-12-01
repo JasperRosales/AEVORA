@@ -4,8 +4,13 @@
 **Source:** `src/features/reports/reports-page.tsx`
 
 The analytics screen: revenue trends, plot-status and reservation-status
-breakdowns, and a log of generated reports. All charts are hand-rolled SVG
-components (`BarChart`, `AreaChart`, `DonutChart`) — no charting library.
+breakdowns, and a log of generated reports. All charts are hand-rolled
+components in `src/components/ui/charts.tsx` (`TrendChart`, `ColumnChart`,
+`BarList`, `SegmentedBar`) — no charting library. They share the tokens in
+`src/lib/chart.ts` (cream surface, hairline grid, teal series, round axis
+ticks) and the plot status colours in `src/lib/status.ts`, which the cemetery
+map uses too. Every chart has a tooltip on hover and on keyboard focus (arrow
+keys step through points and columns) and a screen-reader table.
 
 ## Page structure
 
@@ -27,20 +32,26 @@ The selects are staged locally; nothing changes until **Generate** is pressed.
 
 ### Revenue charts
 
-- **Monthly Revenue** — area chart of Paid payments grouped by calendar month,
-  with the total and the month-over-month change (▲/▼ %).
-- **Weekly Revenue** — bar chart of Paid payments grouped by week (weeks start
-  on Sunday), same total/change header.
+- **Monthly Revenue** — line over a soft wash of Paid payments grouped by
+  calendar month, with the total and the latest change (▲/▼ %); the peak and
+  the latest month are labelled.
+- **Weekly Revenue** — columns of Paid payments grouped by week (weeks start
+  on Sunday), same total/change header. With more than eight weeks only the
+  peak is labelled and the date axis thins out; hover reads any week.
 
 Only payments with status `Paid` count toward revenue. Both charts respect the
 applied cemetery/month filter.
 
 ### Breakdowns
 
-- **Plot Status Breakdown** — donut of Available/Reserved/Occupied/Waiting with
-  the occupancy rate (Occupied + Reserved ÷ total) in the center.
-- **Reservations by Status** — bar chart of Pending / Under Verification /
-  Confirmed / Cancelled counts.
+- **Plot Status Breakdown** — the same card as the Overview's Plot Occupancy
+  Overview: occupancy rate (Occupied + Reserved ÷ total), a segmented bar of
+  all five statuses, and a count per status.
+- **Reservations by Status** — horizontal bars of Pending / Under Verification
+  / Confirmed / Cancelled, with each count and share.
+- **Plot Availability by Cemetery** — a thin status bar per cemetery (hover a
+  part for its count) and one legend.
+- **Occupancy Rate by Cemetery** — a meter per cemetery.
 
 ### Recent Reports table
 

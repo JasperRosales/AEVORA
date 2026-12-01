@@ -1,28 +1,14 @@
 import { PLOT_CATEGORIES, plotCategoryStroke } from "@/lib/plot-category"
+import { PLOT_STATUS_ORDER, plotStatusColor } from "@/lib/status"
 import type { PlotCategory, PlotStatus } from "@/types/domain"
 
 /** Display order for statuses everywhere on the map page. */
-export const MAP_STATUSES: PlotStatus[] = [
-  "Available",
-  "Reserved",
-  "Occupied",
-  "Waiting for Checking",
-  "Unavailable",
-]
+export const MAP_STATUSES: PlotStatus[] = PLOT_STATUS_ORDER
 
 export const MAP_CATEGORIES: PlotCategory[] = PLOT_CATEGORIES
 
-/**
- * Status fills tuned to read on grass. Same hues as `plotStatusFill`, except
- * Unavailable is a mid grey: the near-white used in tables vanishes on lawn.
- */
-export const mapStatusColor: Record<PlotStatus, string> = {
-  Available: "#16a34a",
-  Reserved: "#2563eb",
-  Occupied: "#dc2626",
-  "Waiting for Checking": "#eab308",
-  Unavailable: "#8a9290",
-}
+/** The same status colours as the dashboard charts, so the two always agree. */
+export const mapStatusColor: Record<PlotStatus, string> = plotStatusColor
 
 export const mapCategoryColor: Record<PlotCategory, string> = plotCategoryStroke
 

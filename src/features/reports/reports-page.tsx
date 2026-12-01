@@ -2,9 +2,18 @@ import { CalendarCheck, CreditCard, FileSignature, Users } from "lucide-react"
 import { useState } from "react"
 import { motion } from "motion/react"
 import { Card } from "@/components/ui/card"
+import {
+  BarList,
+  ChartEmpty,
+  ColumnChart,
+  PartsLegend,
+  SegmentedBar,
+  TrendChart,
+} from "@/components/ui/charts"
 import { KpiTile } from "@/components/ui/kpi-tile"
 import { insertReport, useData } from "@/data/store"
 import { formatCurrency } from "@/lib/format"
+import { PLOT_STATUS_ORDER, plotStatusColor } from "@/lib/status"
 import { EASE_OUT, fadeUp, stagger } from "@/lib/motion"
 import { createReport } from "@/lib/neon-api"
 import { ReportPreviewModal } from "@/features/overview/overview-report-preview"
@@ -105,13 +114,10 @@ function buildFilteredPaymentsReport(
   }
 }
 
-const PLOT_STATUSES = [
-  { label: "Available", color: "#16a34a" },
-  { label: "Reserved", color: "#2563eb" },
-  { label: "Occupied", color: "#dc2626" },
-  { label: "Waiting for Checking", color: "#eab308" },
-  { label: "Unavailable", color: "#64748b" },
-] as const
+const PLOT_STATUSES = PLOT_STATUS_ORDER.map((label) => ({
+  label,
+  color: plotStatusColor[label],
+}))
 
 function buildPlotAvailabilityReport(
   plots: Plot[],
@@ -240,65 +246,51 @@ function CemeteryPlotAnalytics({
                 <span className="truncate font-medium text-deep">
                   {item.name}
                 </span>
-                <span className="shrink-0 text-deep/60">
-                  {item.total} plots · {item.availability}% available
+                <span className="shrink-0 text-deep/70 tabular-nums">
+                  {item.total} plots ·{" "}
+                  <strong className="text-navy">{item.availability}%</strong>{" "}
+                  available
                 </span>
               </div>
-              <div
-                className="flex h-3 overflow-hidden rounded-full bg-navy/10"
-                role="img"
-                aria-label={`${item.name}: ${item.counts.map((status) => `${status.label} ${status.count}`).join(", ")}`}
-              >
-                {item.counts.map((status) => {
-                  const color = PLOT_STATUSES.find(
-                    (entry) => entry.label === status.label
-                  )!.color
-                  return status.count > 0 && item.total > 0 ? (
-                    <span
-                      key={status.label}
-                      title={`${status.label}: ${status.count}`}
-                      style={{
-                        backgroundColor: color,
-                        width: `${(status.count / item.total) * 100}%`,
-                      }}
-                    />
-                  ) : null
-                })}
-              </div>
+              <SegmentedBar
+                parts={item.counts.map((status) => ({
+                  label: status.label,
+                  value: status.count,
+                  color: plotStatusColor[status.label],
+                }))}
+                unit="plots"
+                ariaLabel={`${item.name} plots by status`}
+              />
             </div>
           ))}
           {data.length === 0 && <ChartEmpty />}
         </div>
-        <div className="mt-4 flex flex-wrap gap-x-3 gap-y-2 border-t border-deep/10 pt-3">
-          {PLOT_STATUSES.map((status) => (
-            <span
-              key={status.label}
-              className="flex items-center gap-1.5 text-[10px] text-deep/70"
-            >
-              <span
-                className="size-2.5 rounded-full"
-                style={{ backgroundColor: status.color }}
-              />
-              {status.label}
-            </span>
-          ))}
+        <div className="mt-auto border-t border-deep/10 pt-3">
+          <PartsLegend
+            parts={PLOT_STATUSES.map((status) => ({
+              label: status.label,
+              value: 0,
+              color: status.color,
+            }))}
+          />
         </div>
       </Card>
 
       <Card title="Occupancy Rate by Cemetery">
         <div className="space-y-4">
-          {data.map((item) => (
+          {data.map((item, i) => (
             <div key={item.name}>
               <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                 <span className="truncate font-medium text-deep">
                   {item.name}
                 </span>
-                <span className="shrink-0 font-semibold text-deep/70 tabular-nums">
-                  {item.occupancy}% · {item.total} plots
+                <span className="shrink-0 text-deep/70 tabular-nums">
+                  <strong className="text-navy">{item.occupancy}%</strong> ·{" "}
+                  {item.total} plots
                 </span>
               </div>
               <div
-                className="h-3 overflow-hidden rounded-full bg-navy/10"
+                className="h-2 overflow-hidden rounded-full bg-teal/15"
                 role="img"
                 aria-label={`${item.name}: ${item.occupancy}% occupied or reserved`}
               >
@@ -306,260 +298,22 @@ function CemeteryPlotAnalytics({
                   className="h-full rounded-full bg-teal"
                   initial={{ width: 0 }}
                   animate={{ width: `${item.occupancy}%` }}
-                  transition={{ duration: 0.65, ease: EASE_OUT }}
+                  transition={{
+                    duration: 0.65,
+                    delay: i * 0.06,
+                    ease: EASE_OUT,
+                  }}
                 />
               </div>
             </div>
           ))}
           {data.length === 0 && <ChartEmpty />}
         </div>
-        <p className="mt-4 border-t border-deep/10 pt-3 text-[10px] text-deep/60">
+        <p className="mt-auto border-t border-deep/10 pt-3 text-[11px] text-deep/70">
           Occupancy includes reserved and occupied plots.
         </p>
       </Card>
     </>
-  )
-}
-
-/** Shown when a chart has no rows yet (e.g. before data loads). */
-function ChartEmpty() {
-  return (
-    <p className="py-16 text-center text-xs text-deep/50">
-      No data to display yet.
-    </p>
-  )
-}
-
-function chartLabel(value: number, formatValue?: (value: number) => string) {
-  if (!formatValue) return String(Math.round(value))
-  const formatted = formatValue(value)
-  if (!formatted.startsWith("₱")) return formatted
-  if (value >= 1_000_000) return `₱${(value / 1_000_000).toFixed(1)}m`
-  if (value >= 10_000) return `₱${Math.round(value / 1_000)}k`
-  if (value >= 1_000) return `₱${(value / 1_000).toFixed(1)}k`
-  return formatted
-}
-
-function BarChart({
-  data,
-  formatValue,
-}: {
-  data: { label: string; value: number; color: string }[]
-  formatValue?: (value: number) => string
-}) {
-  const width = 520
-  const height = 220
-  const pad = { top: 20, right: 18, bottom: 42, left: 58 }
-  if (data.length === 0) return <ChartEmpty />
-  const max = Math.max(...data.map((d) => d.value), 1)
-  const n = data.length || 1
-  const chartWidth = width - pad.left - pad.right
-  const chartHeight = height - pad.top - pad.bottom
-  const slot = chartWidth / n
-  const bw = slot * 0.55
-  const signature = data.map((d) => `${d.label}:${d.value}`).join("|")
-  return (
-    <motion.svg
-      key={signature}
-      viewBox={`0 0 ${width} ${height}`}
-      className="w-full overflow-visible"
-      role="img"
-      aria-label="Bar chart"
-    >
-      {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-        const y = pad.top + chartHeight * (1 - t)
-        return (
-          <g key={t}>
-            <line
-              x1={pad.left}
-              x2={width - pad.right}
-              y1={y}
-              y2={y}
-              stroke="#061633"
-              strokeOpacity={t === 0 ? 0.2 : 0.08}
-              strokeDasharray={t === 0 ? undefined : "3 5"}
-            />
-            <text
-              x={pad.left - 8}
-              y={y + 3}
-              textAnchor="end"
-              fontSize="9"
-              fill="#4F7894"
-            >
-              {chartLabel(max * t, formatValue)}
-            </text>
-          </g>
-        )
-      })}
-      {data.map((d, i) => {
-        const x = pad.left + i * slot + (slot - bw) / 2
-        const h = (d.value / max) * chartHeight
-        const y = pad.top + chartHeight - h
-        return (
-          <g key={d.label}>
-            <motion.rect
-              x={x}
-              width={bw}
-              rx={Math.min(7, bw / 2)}
-              fill={d.color}
-              initial={{ y: pad.top + chartHeight, height: 0 }}
-              animate={{ y, height: h }}
-              style={{ filter: "drop-shadow(0 3px 4px rgba(6,22,51,0.12))" }}
-              transition={{
-                duration: 0.55,
-                delay: 0.05 + i * 0.05,
-                ease: EASE_OUT,
-              }}
-            />
-            <motion.text
-              x={x + bw / 2}
-              y={Math.max(pad.top + 10, y - 7)}
-              textAnchor="middle"
-              fontSize="9"
-              fontWeight="600"
-              fill="#061633"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.3, delay: 0.3 + i * 0.05 }}
-            >
-              {chartLabel(d.value, formatValue)}
-            </motion.text>
-            <text
-              x={x + bw / 2}
-              y={height - 13}
-              textAnchor="middle"
-              fontSize="9"
-              fill="#4F7894"
-            >
-              {d.label.length > 12 ? `${d.label.slice(0, 11)}…` : d.label}
-            </text>
-          </g>
-        )
-      })}
-    </motion.svg>
-  )
-}
-
-function AreaChart({
-  data,
-  formatValue,
-}: {
-  data: { label: string; amount: number }[]
-  formatValue?: (value: number) => string
-}) {
-  const width = 520
-  const height = 220
-  const pad = { top: 24, right: 20, bottom: 42, left: 58 }
-  if (data.length === 0) return <ChartEmpty />
-  const max = Math.max(...data.map((d) => d.amount), 1)
-  const chartWidth = width - pad.left - pad.right
-  const chartHeight = height - pad.top - pad.bottom
-  const points = data.map((d, i) => ({
-    x:
-      pad.left +
-      (data.length === 1
-        ? chartWidth / 2
-        : (i / (data.length - 1)) * chartWidth),
-    y: pad.top + chartHeight - (d.amount / max) * chartHeight,
-    ...d,
-  }))
-  const line = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`)
-    .join(" ")
-  const area = `${line} L${points[points.length - 1].x},${pad.top + chartHeight} L${points[0].x},${pad.top + chartHeight} Z`
-  const signature = points.map((p) => `${p.label}:${p.amount}`).join("|")
-  return (
-    <motion.svg
-      key={signature}
-      viewBox={`0 0 ${width} ${height}`}
-      className="w-full overflow-visible"
-      role="img"
-      aria-label="Revenue trend chart"
-    >
-      {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-        const y = pad.top + chartHeight * (1 - t)
-        return (
-          <g key={t}>
-            <line
-              x1={pad.left}
-              x2={width - pad.right}
-              y1={y}
-              y2={y}
-              stroke="#061633"
-              strokeOpacity={t === 0 ? 0.2 : 0.08}
-              strokeDasharray={t === 0 ? undefined : "3 5"}
-            />
-            <text
-              x={pad.left - 8}
-              y={y + 3}
-              textAnchor="end"
-              fontSize="9"
-              fill="#4F7894"
-            >
-              {chartLabel(max * t, formatValue)}
-            </text>
-          </g>
-        )
-      })}
-      <motion.path
-        d={area}
-        fill="#4F7894"
-        fillOpacity="0.12"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.6, delay: 0.2, ease: EASE_OUT }}
-      />
-      <motion.path
-        d={line}
-        fill="none"
-        stroke="#4F7894"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ filter: "drop-shadow(0 2px 3px rgba(6,22,51,0.14))" }}
-        initial={{ pathLength: 0, opacity: 0 }}
-        animate={{ pathLength: 1, opacity: 1 }}
-        transition={{ duration: 0.9, ease: EASE_OUT }}
-      />
-      {points.map((p, i) => (
-        <g key={p.label}>
-          <motion.circle
-            cx={p.x}
-            cy={p.y}
-            r="4"
-            fill="#fff"
-            stroke="#102B52"
-            strokeWidth="2.5"
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            style={{ transformOrigin: `${p.x}px ${p.y}px` }}
-            transition={{ duration: 0.3, delay: 0.45 + i * 0.05 }}
-          />
-          <motion.text
-            x={p.x}
-            y={Math.max(pad.top + 10, p.y - 9)}
-            textAnchor="middle"
-            fontSize="9"
-            fontWeight="600"
-            fill="#061633"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3, delay: 0.5 + i * 0.05 }}
-          >
-            {chartLabel(p.amount, formatValue)}
-          </motion.text>
-          <text
-            x={p.x}
-            y={height - 13}
-            textAnchor="middle"
-            fontSize="9"
-            fill="#4F7894"
-          >
-            {p.label}
-          </text>
-        </g>
-      ))}
-    </motion.svg>
   )
 }
 
@@ -804,30 +558,38 @@ export function ReportsPage() {
               : null
           return (
             <Card key={title} title={title}>
-              <p className="mb-3 text-xs text-deep">
-                Total:{" "}
-                <strong className="text-sm text-navy">
-                  {formatCurrency(total)}
-                </strong>
-                {change !== null && (
-                  <span
-                    className={`ml-2 font-semibold ${change >= 0 ? "text-teal" : "text-red-600"}`}
+              <div className="mb-4 flex flex-wrap items-end gap-x-3 gap-y-1">
+                <div>
+                  <p className="text-[11px] text-deep/80 uppercase">
+                    Collected
+                  </p>
+                  <p className="text-2xl leading-tight font-bold text-navy">
+                    {formatCurrency(total)}
+                  </p>
+                </div>
+                {change !== null && last && prev && (
+                  <p
+                    className={`mb-1 rounded-full px-2 py-0.5 text-xs font-semibold ${change >= 0 ? "bg-teal/15 text-deep" : "bg-red-600/10 text-red-700"}`}
                   >
                     {change >= 0 ? "▲" : "▼"} {Math.abs(change)}%{" "}
-                    {last && prev ? `(${prev.label} → ${last.label})` : ""}
-                  </span>
+                    <span className="font-normal opacity-80">
+                      {prev.label} → {last.label}
+                    </span>
+                  </p>
                 )}
-              </p>
+              </div>
               {type === "area" ? (
-                <AreaChart data={data} formatValue={formatCurrency} />
-              ) : (
-                <BarChart
-                  data={data.map((r) => ({
-                    label: r.label,
-                    value: r.amount,
-                    color: "#4F7894",
-                  }))}
+                <TrendChart
+                  data={data.map((r) => ({ label: r.label, value: r.amount }))}
                   formatValue={formatCurrency}
+                  ariaLabel={`${title} trend`}
+                />
+              ) : (
+                <ColumnChart
+                  data={data.map((r) => ({ label: r.label, value: r.amount }))}
+                  formatValue={formatCurrency}
+                  describe={(d) => `Week of ${d.label}`}
+                  ariaLabel={`${title} by week`}
                 />
               )}
             </Card>
@@ -841,12 +603,18 @@ export function ReportsPage() {
         </Card>
 
         <Card title="Reservations by Status">
-          <BarChart
-            data={reservationStatus.map(({ status, count }, i) => ({
+          <p className="mb-3 text-xs text-deep/80">
+            <strong className="text-xl text-navy">
+              {filteredReservations.length}
+            </strong>{" "}
+            reservations
+          </p>
+          <BarList
+            rows={reservationStatus.map(({ status, count }) => ({
               label: status,
               value: count,
-              color: ["#eab308", "#4F7894", "#16a34a", "#dc2626"][i],
             }))}
+            ariaLabel="Reservations by status"
           />
         </Card>
       </motion.div>

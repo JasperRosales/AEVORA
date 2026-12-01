@@ -43,13 +43,36 @@ export function statusBadgeClass(status: string): string {
   return statusBadgeStyles[status] ?? neutral
 }
 
+/** Display order for plot statuses in every chart, legend and map. */
+export const PLOT_STATUS_ORDER: PlotStatus[] = [
+  "Available",
+  "Reserved",
+  "Occupied",
+  "Waiting for Checking",
+  "Unavailable",
+]
+
+/**
+ * Plot status colours for charts and the map: the familiar green / blue /
+ * red / amber, stepped to sit on the cream UI. Validated as a set (adjacent
+ * pairs, colour-blind safe); amber is under 3:1 on cream, so status charts
+ * always print their figures beside the marks.
+ */
+export const plotStatusColor: Record<PlotStatus, string> = {
+  Available: "#2f8a57",
+  Reserved: "#3b6db3",
+  Occupied: "#c0453b",
+  "Waiting for Checking": "#c98f16",
+  Unavailable: "#9097a0",
+}
+
 export const plotStatusFill: Record<
   PlotStatus,
   { fill: string; fillOpacity?: number; stroke?: string }
 > = {
-  Available: { fill: "#16a34a" },
-  Reserved: { fill: "#2563eb" },
-  Occupied: { fill: "#dc2626" },
-  "Waiting for Checking": { fill: "#eab308" },
+  Available: { fill: plotStatusColor.Available },
+  Reserved: { fill: plotStatusColor.Reserved },
+  Occupied: { fill: plotStatusColor.Occupied },
+  "Waiting for Checking": { fill: plotStatusColor["Waiting for Checking"] },
   Unavailable: { fill: "#f8fafc", stroke: "#9ca3af" },
 }
