@@ -79,9 +79,9 @@ Full documentation lives in [`docs/`](docs/README.md).
 - [Login](docs/pages/login.md) — sign-in screen and role-based routing
 - [Overview](docs/pages/overview.md) — dashboard home: KPIs, occupancy,
   working quick actions, summaries, and feeds
-- [Cemetery Map](docs/pages/cemetery-map.md) — aerial site plan generated from
-  the plots (zoom/pan, search, layers, minimap), filters, status editing, a
-  details panel, and a bulk grid builder
+- [Cemetery Map](docs/pages/cemetery-map.md) — 3D (and 2D) map generated from
+  the plots, with a different park layout per cemetery; search, layers,
+  overview, filters, status editing, a details panel, and a bulk grid builder
 - [Reservations](docs/pages/reservations.md) — reservation tracking and
   document attachments
 - [Clients](docs/pages/clients.md) — client register and the client/account

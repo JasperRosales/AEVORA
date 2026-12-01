@@ -72,11 +72,11 @@ notice and the write routes return `403`.
 The buying journey starts here. The tab opens on the **Map** view for the first
 cemetery that has an available plot, and can be switched to **List**.
 
-- **Map** (`ClientPlotMap`): the same aerial site plan the office uses
-  (`SiteMap`), generated from the plots themselves (any number of sections,
-  rows and columns). On the portal the sections are stacked into a portrait
-  park so cells stay readable; pinch or **+ / −** to zoom, drag to move, and
-  the search box finds a plot by number.
+- **Map** (`ClientPlotMap`): the same 3D map the office uses (`SiteMap`,
+  with a 2D plan option), generated from the plots and styled per cemetery.
+  On the portal the sections are laid out portrait so plots stay readable;
+  pinch or **+ / −** to zoom, drag to move, two fingers to rotate, and the
+  search box finds a plot by number.
   - Plots are colored by status — green Available, blue Reserved, red Occupied,
     yellow Waiting for Checking, grey Unavailable — with a legend.
   - Tapping a plot opens a details sheet with the plot number, cemetery,

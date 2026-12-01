@@ -3,7 +3,7 @@ import { MapPin } from "lucide-react"
 import { motion } from "motion/react"
 import { Modal } from "@/components/ui/modal"
 import { StatusBadge } from "@/components/ui/status-badge"
-import { buildSiteLayout } from "@/features/site-map/site-geometry"
+import { buildSitePlan } from "@/features/site-map/site-plan"
 import { SiteMap, useMapIdPrefix } from "@/features/site-map/site-map"
 import type { ClientPlot } from "@/lib/client-api"
 import type { PlotCategory } from "@/types/domain"
@@ -33,9 +33,10 @@ export function ClientPlotMap({
     () => plots.filter((p) => p.cemetery === cemetery),
     [plots, cemetery]
   )
-  const layout = useMemo(
+  const cemeteryId = cemeteryPlots[0]?.cemetery_id ?? cemetery
+  const plan = useMemo(
     () =>
-      buildSiteLayout(
+      buildSitePlan(
         cemeteryPlots.map((p) => ({
           id: p.id,
           label: p.plot_number,
@@ -47,9 +48,9 @@ export function ClientPlotMap({
           groupName: p.group_name ?? undefined,
         })),
         // Phones are portrait: stack sections rather than spread them wide.
-        { targetAspect: 0.8 }
+        { seedKey: cemeteryId, name: cemetery, targetAspect: 0.8 }
       ),
-    [cemeteryPlots]
+    [cemeteryPlots, cemeteryId, cemetery]
   )
   const visibleIds = useMemo(
     () =>
@@ -75,8 +76,7 @@ export function ClientPlotMap({
     <div className="space-y-2">
       <SiteMap
         compact
-        layout={layout}
-        seedKey={cemeteryPlots[0].cemetery_id}
+        plan={plan}
         idPrefix={idPrefix}
         selectedId={selectedId}
         onSelect={(id) => {

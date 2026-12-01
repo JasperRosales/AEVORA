@@ -1,25 +1,32 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
   type Ref,
 } from "react"
 import type { PlotStatus } from "@/types/domain"
-import { PW, type SiteLayout } from "./site-geometry"
 import { SiteLegend, SiteMinimap, SiteTools } from "./site-map-controls"
 import { SiteSearch } from "./site-map-search"
 import { mapStatusColor, type MapLayer } from "./site-palette"
-import { SiteLabels, SiteMarker, SitePlotsLayer } from "./site-plots-layer"
+import { SitePlanView } from "./site-plan-view"
+import { SitePlotsLayer } from "./site-plots-layer"
 import { getScenery } from "./site-scenery"
-import { useSiteViewport, type ViewFrame } from "./use-site-viewport"
+import { PH, PW } from "./site-sections"
+import type { PlacedPlot, Pt, SitePlan } from "./site-types"
+import type { MapView, MapViewHandle } from "./site-view"
+import { webglAvailable } from "./site-webgl"
 import "./site-map.css"
 
+// three.js is large: the 3D view loads in its own chunk, on first use.
+const SiteSceneView = lazy(() => import("./site-scene-view"))
+
 export interface SiteMapHandle {
-  /** Selects nothing; flies the camera to a plot. */
+  /** Flies the camera to a plot (selection is the caller's job). */
   flyTo: (plotId: string) => void
   /** Frames the whole cemetery. */
   home: () => void
@@ -31,14 +38,23 @@ export function useMapIdPrefix(): string {
   return `sm${useId().replace(/[^a-zA-Z0-9]/g, "")}-`
 }
 
+const VIEW_KEY = "aevora.map.view"
+
+function initialView(): MapView {
+  if (!webglAvailable()) return "plan"
+  try {
+    return localStorage.getItem(VIEW_KEY) === "plan" ? "plan" : "3d"
+  } catch {
+    return "3d"
+  }
+}
+
 /**
- * Aerial site plan of one cemetery. Plots come from the database; the park
- * around them (roads, chapel, trees, car parks) is generated from the
- * sections so any layout the office builds gets a believable plan.
+ * A cemetery map: a realistic 3D park (or the flat plan) generated from the
+ * plots in the database, with search, layers, legend and overview on top.
  */
 export function SiteMap({
-  layout,
-  seedKey,
+  plan,
   idPrefix,
   selectedId,
   onSelect,
@@ -50,9 +66,7 @@ export function SiteMap({
   handleRef,
   className = "",
 }: {
-  layout: SiteLayout
-  /** Stable per cemetery so trees and cars never move between visits. */
-  seedKey: string
+  plan: SitePlan
   /** Prefix for SVG ids; pass the same one to `PlotLocator`. */
   idPrefix: string
   selectedId: string | null
@@ -61,82 +75,43 @@ export function SiteMap({
   visibleIds?: Set<string> | null
   statusFilter?: ReadonlySet<PlotStatus>
   onStatusToggle?: (status: PlotStatus) => void
-  /** Phone layout: no minimap or full-screen button. */
+  /** Phone layout: no overview inset or full-screen button. */
   compact?: boolean
   ariaLabel: string
   handleRef?: Ref<SiteMapHandle>
   className?: string
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
-  const svgRef = useRef<SVGSVGElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
-  const miniVpRef = useRef<SVGRectElement>(null)
+  const footRef = useRef<SVGPolygonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const lastFrame = useRef<ViewFrame | null>(null)
+  const viewRef = useRef<MapViewHandle>(null)
   const [layer, setLayer] = useState<MapLayer>("status")
+  const [view, setView] = useState<MapView>(initialView)
+  const [top, setTop] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const selected = selectedId ? (plan.byId.get(selectedId) ?? null) : null
+  const worldId = `${idPrefix}world`
 
-  /** Keeps labels a constant on-screen size and syncs the overview box. */
-  const syncFrame = useCallback((frame: ViewFrame) => {
-    lastFrame.current = frame
-    const svg = svgRef.current
-    if (!svg) return
-    const k = Math.min(frame.view.upp, frame.homeUpp)
-    svg.querySelectorAll<SVGGElement>(".sm-label").forEach((el) => {
-      const s = el.dataset.kmax ? Math.min(k, Number(el.dataset.kmax)) : k
-      el.setAttribute(
-        "transform",
-        `translate(${el.dataset.lx} ${el.dataset.ly}) scale(${s})`
-      )
-    })
-    svg.classList.toggle("lod-num", PW / frame.view.upp >= 21)
-    const vp = miniVpRef.current
-    if (vp) {
-      vp.setAttribute("x", String(frame.box.x))
-      vp.setAttribute("y", String(frame.box.y))
-      vp.setAttribute("width", String(frame.box.w))
-      vp.setAttribute("height", String(frame.box.h))
-    }
-  }, [])
-
-  const handleTap = useCallback(
-    (clientX: number, clientY: number) => {
-      const el = document.elementFromPoint(clientX, clientY)
-      if (!el || !svgRef.current?.contains(el)) return
-      const id = el.closest<SVGElement>("[data-pid]")?.dataset.pid
-      onSelect(id ?? null)
-    },
-    [onSelect]
+  const flyToPlot = useCallback(
+    (p: PlacedPlot) => viewRef.current?.flyTo(p.x + PW / 2, p.y + PH / 2),
+    []
   )
-
-  const camera = useSiteViewport({
-    svgRef,
-    bounds: layout.bounds,
-    resetKey: seedKey,
-    onFrame: syncFrame,
-    onTap: handleTap,
-  })
-
-  // Newly mounted labels (selection marker, a new section) need a transform
-  // before paint, not on the next camera move.
-  useLayoutEffect(() => {
-    if (lastFrame.current) syncFrame(lastFrame.current)
-  }, [layout, selectedId, syncFrame])
 
   useImperativeHandle(
     handleRef,
     () => ({
       flyTo(id) {
-        const p = layout.byId.get(id)
-        if (p) camera.flyTo(p.x + PW / 2, p.y + 7)
+        const p = plan.byId.get(id)
+        if (p) flyToPlot(p)
       },
-      home: () => camera.home(),
+      home: () => viewRef.current?.home(),
       focusSearch() {
         searchRef.current?.focus()
         searchRef.current?.select()
       },
     }),
-    [camera, layout]
+    [plan, flyToPlot]
   )
 
   useEffect(() => {
@@ -146,92 +121,119 @@ export function SiteMap({
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
 
-  const hideTip = () => {
-    if (tipRef.current) tipRef.current.style.display = "none"
+  const switchView = (next: MapView) => {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // Storage blocked: the choice lasts for this visit only.
+    }
   }
 
-  const selected = selectedId ? (layout.byId.get(selectedId) ?? null) : null
-  const scenery = getScenery(layout, seedKey, idPrefix)
-  const worldId = `${idPrefix}world`
+  const onHover = useCallback(
+    (p: PlacedPlot | null, clientX: number, clientY: number) => {
+      const tip = tipRef.current
+      const box = boxRef.current
+      if (!tip || !box) return
+      if (!p) {
+        tip.style.display = "none"
+        return
+      }
+      const r = box.getBoundingClientRect()
+      const dot = document.createElement("span")
+      dot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${mapStatusColor[p.status]}`
+      tip.replaceChildren(
+        dot,
+        `${p.label} · ${p.status}${p.holder ? ` · ${p.holder}` : ""}`
+      )
+      tip.style.display = "block"
+      tip.style.left = `${Math.min(clientX - r.left + 14, r.width - tip.offsetWidth - 8)}px`
+      tip.style.top = `${clientY - r.top + 16}px`
+    },
+    []
+  )
+
+  const onFootprint = useCallback((pts: Pt[]) => {
+    footRef.current?.setAttribute(
+      "points",
+      pts.map((p) => `${p.x},${p.y}`).join(" ")
+    )
+  }, [])
+
+  const viewProps = {
+    plan,
+    idPrefix,
+    layer,
+    visibleIds,
+    selected,
+    onSelect,
+    onHover,
+    onFootprint,
+    handleRef: viewRef,
+    ariaLabel,
+  }
 
   return (
     <div
       ref={boxRef}
-      className={`relative isolate overflow-hidden rounded-2xl border border-deep/15 bg-[#3d6b2b] shadow-[inset_0_0_60px_rgba(0,0,0,.25)] ${fullscreen ? "rounded-none" : ""} ${className}`}
+      className={`relative isolate overflow-hidden rounded-2xl border border-deep/15 bg-[#9cb8c9] shadow-[inset_0_0_60px_rgba(0,0,0,.25)] ${fullscreen ? "rounded-none" : ""} ${className}`}
     >
-      <svg
-        ref={svgRef}
-        className="sm-svg absolute inset-0 h-full w-full"
-        role="application"
-        aria-label={`${ariaLabel}. Arrow keys pan, plus and minus zoom, 0 shows the whole cemetery.`}
-        aria-roledescription="map"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          const pan: Record<string, [number, number]> = {
-            ArrowLeft: [-120, 0],
-            ArrowRight: [120, 0],
-            ArrowUp: [0, -120],
-            ArrowDown: [0, 120],
+      {view === "3d" ? (
+        <Suspense
+          fallback={
+            <p className="absolute inset-0 grid place-items-center text-sm font-medium text-white/90">
+              Loading 3D map…
+            </p>
           }
-          if (pan[e.key]) camera.panBy(...pan[e.key])
-          else if (e.key === "+" || e.key === "=") camera.zoomBy(0.62)
-          else if (e.key === "-" || e.key === "_") camera.zoomBy(1.6)
-          else if (e.key === "0" || e.key === "Home") camera.home()
-          else if (e.key === "Escape") onSelect(null)
-          else return
-          e.preventDefault()
-        }}
-        onPointerMove={(e) => {
-          const tip = tipRef.current
-          const box = boxRef.current
-          if (!tip || !box || e.pointerType !== "mouse" || camera.isDragging())
-            return hideTip()
-          const id = (e.target as Element).closest<SVGElement>("[data-pid]")
-            ?.dataset.pid
-          const p = id ? layout.byId.get(id) : undefined
-          if (!p) return hideTip()
-          const r = box.getBoundingClientRect()
-          tip.replaceChildren()
-          const dot = document.createElement("span")
-          dot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${mapStatusColor[p.status]}`
-          tip.append(
-            dot,
-            `${p.label} · ${p.status}${p.holder ? ` · ${p.holder}` : ""}`
-          )
-          tip.style.display = "block"
-          tip.style.left = `${Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 8)}px`
-          tip.style.top = `${e.clientY - r.top + 16}px`
-        }}
-        onPointerLeave={hideTip}
-        onPointerDown={hideTip}
-      >
-        <g id={worldId}>
-          <g dangerouslySetInnerHTML={{ __html: scenery }} />
-          <SitePlotsLayer
-            plots={layout.plots}
-            layer={layer}
-            visibleIds={visibleIds}
+        >
+          <SiteSceneView
+            {...viewProps}
+            top={top}
+            onUnavailable={() => setView("plan")}
           />
-        </g>
-        <SiteLabels layout={layout} />
-        <SiteMarker plot={selected} />
-      </svg>
+        </Suspense>
+      ) : (
+        <SitePlanView {...viewProps} />
+      )}
+      {view === "3d" && (
+        // The overview inset and the details crop reuse the flat drawing.
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0 overflow-hidden"
+        >
+          <g id={worldId}>
+            <g
+              dangerouslySetInnerHTML={{ __html: getScenery(plan, idPrefix) }}
+            />
+            <SitePlotsLayer
+              plots={plan.plots}
+              layer={layer}
+              visibleIds={visibleIds}
+            />
+          </g>
+        </svg>
+      )}
 
       <SiteSearch
-        plots={layout.plots}
+        plots={plan.plots}
         inputRef={searchRef}
         idPrefix={idPrefix}
         onPick={(id) => {
           onSelect(id)
-          const p = layout.byId.get(id)
-          if (p) camera.flyTo(p.x + PW / 2, p.y + 7)
+          const p = plan.byId.get(id)
+          if (p) flyToPlot(p)
         }}
       />
       <SiteTools
-        onZoom={camera.zoomBy}
-        onHome={() => camera.home()}
+        onZoom={(f) => viewRef.current?.zoomBy(f)}
+        onHome={() => viewRef.current?.home()}
         layer={layer}
         onLayer={setLayer}
+        view={view}
+        onView={switchView}
+        canUse3d={webglAvailable()}
+        top={top}
+        onTop={setTop}
         fullscreen={fullscreen}
         onFullscreen={
           compact || !document.fullscreenEnabled
@@ -244,17 +246,17 @@ export function SiteMap({
       />
       <SiteLegend
         layer={layer}
-        plots={layout.plots}
+        plots={plan.plots}
         active={statusFilter}
         onToggle={onStatusToggle}
         wide={!compact}
       />
       {!compact && (
         <SiteMinimap
-          bounds={layout.bounds}
+          bounds={plan.bounds}
           worldId={worldId}
-          viewportRef={miniVpRef}
-          onCenter={camera.centerOn}
+          footprintRef={footRef}
+          onCenter={(x, y) => viewRef.current?.centerOn(x, y)}
         />
       )}
       <div
@@ -267,33 +269,42 @@ export function SiteMap({
 
 /** Small live crop of the map around one plot, for the details panel. */
 export function PlotLocator({
-  layout,
+  plan,
   idPrefix,
   plotId,
 }: {
-  layout: SiteLayout
+  plan: SitePlan
   idPrefix: string
   plotId: string
 }) {
-  const p = layout.byId.get(plotId)
+  const p = plan.byId.get(plotId)
   if (!p) return null
   const w = 150
   const h = 96
+  const x = p.x + PW / 2 - w / 2
+  const y = p.y + PH / 2 - h / 2
+  const clipId = `${idPrefix}locator-clip`
+  // Clipped to its own frame so the referenced park (which extends far past
+  // this crop) never becomes a huge paint layer.
   return (
     <svg
-      viewBox={`${p.x + PW / 2 - w / 2} ${p.y + 7 - h / 2} ${w} ${h}`}
+      viewBox={`${x} ${y} ${w} ${h}`}
       className="block aspect-[150/96] w-full rounded-xl bg-[#3d6b2b]"
       aria-hidden="true"
     >
-      <use href={`#${idPrefix}world`} />
+      <clipPath id={clipId}>
+        <rect x={x} y={y} width={w} height={h} />
+      </clipPath>
+      <g clipPath={`url(#${clipId})`}>
+        <use href={`#${idPrefix}world`} />
+      </g>
       <rect
-        className="sm-pulse"
         x={p.x - 3}
         y={p.y - 3}
         width={PW + 6}
-        height={20}
+        height={PH + 6}
         rx={4}
-        fill="none"
+        fill="rgba(255,255,255,.18)"
         stroke="#fff"
         strokeWidth={2}
       />

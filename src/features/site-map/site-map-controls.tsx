@@ -6,6 +6,7 @@ import {
   Minimize2,
   Minus,
   Plus,
+  Rotate3d,
 } from "lucide-react"
 import {
   useMemo,
@@ -14,7 +15,8 @@ import {
   type RefObject,
 } from "react"
 import type { PlotCategory, PlotStatus } from "@/types/domain"
-import type { PlacedPlot, Rect } from "./site-geometry"
+import type { PlacedPlot, Rect } from "./site-types"
+import type { MapView } from "./site-view"
 import {
   MAP_CATEGORIES,
   MAP_LAYERS,
@@ -30,14 +32,21 @@ export const PANEL =
   "bg-white/95 text-navy shadow-[0_4px_16px_rgba(6,22,51,.2)] backdrop-blur"
 
 const TOOL =
-  "flex size-11 items-center justify-center text-deep transition-colors hover:bg-cream active:bg-cream/70 focus-visible:outline-2 focus-visible:outline-teal"
+  "flex size-11 items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-teal"
+/** Idle look; pressed buttons swap in their own colours instead. */
+const IDLE = "text-deep hover:bg-cream active:bg-cream/70"
 
-/** Zoom, layer picker, re-frame and full screen. */
+/** 3D / 2D switch, zoom, layer picker, top-down tilt, re-frame, full screen. */
 export function SiteTools({
   onZoom,
   onHome,
   layer,
   onLayer,
+  view,
+  onView,
+  canUse3d,
+  top,
+  onTop,
   fullscreen,
   onFullscreen,
 }: {
@@ -45,18 +54,43 @@ export function SiteTools({
   onHome: () => void
   layer: MapLayer
   onLayer: (layer: MapLayer) => void
+  view: MapView
+  onView: (view: MapView) => void
+  canUse3d: boolean
+  top: boolean
+  onTop: (top: boolean) => void
   fullscreen: boolean
   onFullscreen?: () => void
 }) {
   const [menu, setMenu] = useState(false)
   return (
     <div className="absolute top-3 right-3 z-[3] flex flex-col items-end gap-2.5">
+      {canUse3d && (
+        <div
+          role="group"
+          aria-label="Map view"
+          className={`flex flex-col divide-y divide-deep/10 overflow-hidden rounded-xl ${PANEL}`}
+        >
+          {(["3d", "plan"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              title={v === "3d" ? "3D view" : "Flat plan view"}
+              onClick={() => onView(v)}
+              className={`${TOOL} text-[13px] font-bold ${view === v ? "bg-deep text-cream" : IDLE}`}
+            >
+              {v === "3d" ? "3D" : "2D"}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className={`flex flex-col divide-y divide-deep/10 overflow-hidden rounded-xl ${PANEL}`}
       >
         <button
           type="button"
-          className={TOOL}
+          className={`${TOOL} ${IDLE}`}
           aria-label="Zoom in"
           title="Zoom in (+)"
           onClick={() => onZoom(0.62)}
@@ -65,7 +99,7 @@ export function SiteTools({
         </button>
         <button
           type="button"
-          className={TOOL}
+          className={`${TOOL} ${IDLE}`}
           aria-label="Zoom out"
           title="Zoom out (−)"
           onClick={() => onZoom(1.6)}
@@ -78,7 +112,7 @@ export function SiteTools({
       >
         <button
           type="button"
-          className={`${TOOL} rounded-t-xl ${menu ? "bg-cream" : ""}`}
+          className={`${TOOL} ${IDLE} rounded-t-xl ${menu ? "bg-cream" : ""}`}
           aria-label="Map layers"
           aria-expanded={menu}
           title="Map layers"
@@ -86,9 +120,21 @@ export function SiteTools({
         >
           <Layers size={19} />
         </button>
+        {view === "3d" && (
+          <button
+            type="button"
+            className={`${TOOL} ${top ? "bg-cream text-teal" : IDLE}`}
+            aria-label="Top-down view"
+            aria-pressed={top}
+            title={top ? "Tilt back to 3D" : "Look straight down"}
+            onClick={() => onTop(!top)}
+          >
+            <Rotate3d size={19} />
+          </button>
+        )}
         <button
           type="button"
-          className={TOOL}
+          className={`${TOOL} ${IDLE} ${onFullscreen ? "" : "rounded-b-xl"}`}
           aria-label="Show whole cemetery"
           title="Show whole cemetery (0)"
           onClick={onHome}
@@ -98,7 +144,7 @@ export function SiteTools({
         {onFullscreen && (
           <button
             type="button"
-            className={`${TOOL} rounded-b-xl`}
+            className={`${TOOL} ${IDLE} rounded-b-xl`}
             aria-label={fullscreen ? "Exit full screen" : "Full screen"}
             title={fullscreen ? "Exit full screen" : "Full screen"}
             onClick={onFullscreen}
@@ -227,12 +273,12 @@ export function SiteLegend({
 export function SiteMinimap({
   bounds,
   worldId,
-  viewportRef,
+  footprintRef,
   onCenter,
 }: {
   bounds: Rect
   worldId: string
-  viewportRef: RefObject<SVGRectElement | null>
+  footprintRef: RefObject<SVGPolygonElement | null>
   onCenter: (x: number, y: number) => void
 }) {
   const toWorld = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -263,12 +309,12 @@ export function SiteMinimap({
         }}
       >
         <use href={`#${worldId}`} />
-        <rect
-          ref={viewportRef}
+        <polygon
+          ref={footprintRef}
           fill="rgba(79,120,148,.22)"
           stroke="#fff"
           strokeWidth={bounds.w / 90}
-          rx={bounds.w / 120}
+          strokeLinejoin="round"
         />
       </svg>
     </div>

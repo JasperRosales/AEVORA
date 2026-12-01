@@ -1,81 +1,20 @@
-import {
-  hashString,
-  ROAD_W,
-  seededRandom,
-  type Rect,
-  type SiteLayout,
-} from "./site-geometry"
+import { hashString, seededRandom } from "./site-sections"
+import { getNoiseUrls } from "./site-textures"
+import type { CarPark, Feature, Line, Pt, SitePlan } from "./site-types"
 
 /**
- * Draws the static aerial scenery (ground, roads, beds, trees, chapel, car
- * parks) as one SVG string. It holds only numbers and fixed colours — never
- * user text — so it is safe to inject, and it is far cheaper than thousands
- * of React nodes for decoration that never changes after load.
+ * Draws a plan's static scenery as one SVG string (the flat "Plan" view, the
+ * overview inset and the details-panel crop). It holds only numbers and fixed
+ * colours — never user text — so it is safe to inject, and far cheaper than
+ * thousands of React nodes for decoration that never changes.
  */
 
-type RoundRect = Rect & { r: number }
-
-let textures: { grass: string; asphalt: string; gravel: string } | null = null
-
-function tile(
-  n: number,
-  fn: (x: number, y: number) => [number, number, number, number]
-): string {
-  const canvas = document.createElement("canvas")
-  canvas.width = canvas.height = n
-  const ctx = canvas.getContext("2d")
-  if (!ctx) return ""
-  const img = ctx.createImageData(n, n)
-  for (let i = 0; i < n * n; i++) img.data.set(fn(i % n, (i / n) | 0), i * 4)
-  ctx.putImageData(img, 0, 0)
-  return canvas.toDataURL()
-}
-
-/** Noise tiles for grass, asphalt and gravel; generated once per session. */
-function getTextures() {
-  if (textures) return textures
-  const rnd = seededRandom(7)
-  textures = {
-    grass: tile(128, (x, y) => {
-      const s = Math.sin(x * 0.21 + y * 0.05) * Math.cos(y * 0.17 - x * 0.04)
-      return rnd() < 0.55
-        ? [18, 40, 8, (rnd() * 90 + (s > 0.3 ? 40 : 0)) | 0]
-        : [225, 240, 170, (rnd() * 60) | 0]
-    }),
-    asphalt: tile(64, () =>
-      rnd() < 0.5
-        ? [0, 0, 0, (rnd() * 45) | 0]
-        : [255, 255, 255, (rnd() * 30) | 0]
-    ),
-    gravel: tile(64, () =>
-      rnd() < 0.5
-        ? [90, 80, 60, (rnd() * 70) | 0]
-        : [255, 252, 240, (rnd() * 60) | 0]
-    ),
-  }
-  return textures
-}
-
 const f = (n: number) => n.toFixed(1)
-
-function rrPath({ x, y, w, h, r }: RoundRect): string {
-  return `M${f(x + r)} ${f(y)}H${f(x + w - r)}A${f(r)} ${f(r)} 0 0 1 ${f(x + w)} ${f(y + r)}V${f(y + h - r)}A${f(r)} ${f(r)} 0 0 1 ${f(x + w - r)} ${f(y + h)}H${f(x + r)}A${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y + h - r)}V${f(y + r)}A${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)}Z`
-}
-
-/** Distance from a point to the outline of a rounded rectangle. */
-function ringDistance(rr: RoundRect, x: number, y: number): number {
-  const cx = rr.x + rr.w / 2
-  const cy = rr.y + rr.h / 2
-  const dx = Math.max(0, Math.abs(x - cx) - (rr.w / 2 - rr.r))
-  const dy = Math.max(0, Math.abs(y - cy) - (rr.h / 2 - rr.r))
-  if (dx === 0 && dy === 0) {
-    return Math.min(rr.w / 2 - Math.abs(x - cx), rr.h / 2 - Math.abs(y - cy))
-  }
-  return Math.abs(Math.hypot(dx, dy) - rr.r)
-}
+const polyD = (pts: Pt[], closed = false) =>
+  `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join("L")}${closed ? "Z" : ""}`
 
 function defs(p: string): string {
-  const t = getTextures()
+  const t = getNoiseUrls()
   const canopy = ["#3f7a2e", "#2f6526", "#4d8a35", "#5a7f2c"]
   const light = ["#7fb85a", "#5e9a44", "#8cc063", "#93a957"]
   return `<defs>
@@ -85,16 +24,24 @@ function defs(p: string): string {
 ${canopy.map((c, i) => `<radialGradient id="${p}tg${i}" cx=".38" cy=".34" r=".7"><stop offset="0" stop-color="${light[i]}"/><stop offset=".55" stop-color="${c}"/><stop offset="1" stop-color="#1d3f17"/></radialGradient>`).join("")}
 <radialGradient id="${p}blobL"><stop offset="0" stop-color="#b8d67e" stop-opacity=".45"/><stop offset="1" stop-color="#b8d67e" stop-opacity="0"/></radialGradient>
 <radialGradient id="${p}blobD"><stop offset="0" stop-color="#2f5a20" stop-opacity=".4"/><stop offset="1" stop-color="#2f5a20" stop-opacity="0"/></radialGradient>
+<radialGradient id="${p}water" cx=".45" cy=".4" r=".75"><stop offset="0" stop-color="#5fa8c8"/><stop offset=".7" stop-color="#3a7fa3"/><stop offset="1" stop-color="#2b6584"/></radialGradient>
 </defs>`
 }
 
-function road(p: string, d: string, w: number): string {
-  return `<path d="${d}" fill="none" stroke="#c9c4b3" stroke-width="${w + 4}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#7d807c" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${p}asph)" stroke-width="${w}" stroke-linecap="round"/>`
+function road(p: string, l: Line): string {
+  const d = polyD(l.pts, l.closed)
+  const w = l.width
+  return `<path d="${d}" fill="none" stroke="#c9c4b3" stroke-width="${w + 4}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#7d807c" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${p}asph)" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
 }
 
-function chapel(p: string, rnd: () => number): string {
-  let g = `<circle r="64" fill="#86b45a"/><circle r="64" fill="url(#${p}grass)"/><circle r="50" fill="#ddd4be"/><circle r="50" fill="url(#${p}grav)"/>`
+function walk(p: string, l: Line): string {
+  const d = polyD(l.pts, l.closed)
+  return `<path d="${d}" fill="none" stroke="#d6ccb2" stroke-width="${l.width}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${p}grav)" stroke-width="${l.width}" stroke-linecap="round" stroke-linejoin="round"/>`
+}
+
+function chapel(rnd: () => number): string {
   const flowers = ["#e86a8a", "#f2c14e", "#f4f0e6", "#c45ad6"]
+  let g = ""
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2
     g += `<circle cx="${f(Math.cos(a) * 57)}" cy="${f(Math.sin(a) * 57)}" r="${f(2 + rnd() * 0.5)}" fill="${flowers[i % 4]}"/>`
@@ -107,107 +54,105 @@ function chapel(p: string, rnd: () => number): string {
 <g transform="translate(0 46)"><rect x="-8" y="-8" width="16" height="16" fill="rgba(0,0,0,.35)" transform="translate(4 5)"/><path d="M-8-8H8L0 0Z" fill="#c25d42"/><path d="M8-8V8L0 0Z" fill="#7a2c1d"/><path d="M8 8H-8L0 0Z" fill="#8f3624"/><path d="M-8 8V-8L0 0Z" fill="#ad4b33"/><circle r="1.4" fill="#e8d9b0"/></g></g>`
 }
 
-function carPark(p: string, x0: number, y0: number, rnd: () => number): string {
-  const colours = [
-    "#f2f2f0",
-    "#1d1f22",
-    "#9aa3ad",
-    "#b22b2b",
-    "#2a4f8f",
-    "#c8c9c4",
-  ]
-  let g = `<rect x="${x0}" y="${y0}" width="100" height="46" rx="4" fill="#c9c4b3"/><rect x="${x0 + 2}" y="${y0 + 2}" width="96" height="42" rx="3" fill="#7d807c"/><rect x="${x0 + 2}" y="${y0 + 2}" width="96" height="42" fill="url(#${p}asph)"/>`
-  for (let i = 0; i < 11; i++) {
-    const x = x0 + 4 + i * 9
-    g += `<path d="M${x} ${y0 + 4}v14M${x} ${y0 + 28}v14" stroke="#e8e6dc" stroke-width=".7"/>`
-    if (rnd() < 0.6) {
-      const y = rnd() < 0.5 ? y0 + 5 : y0 + 29
-      const c = colours[(rnd() * colours.length) | 0]
-      g += `<rect x="${x + 2.6}" y="${y + 1.5}" width="5.8" height="11" rx="1.6" fill="rgba(0,0,0,.35)"/><rect x="${x + 1.6}" y="${y}" width="5.8" height="11" rx="1.6" fill="${c}"/><rect x="${x + 2.3}" y="${y + 2.4}" width="4.4" height="2.4" rx=".6" fill="#2b3440" opacity=".85"/><rect x="${x + 2.3}" y="${y + 7.4}" width="4.4" height="1.8" rx=".6" fill="#2b3440" opacity=".7"/>`
+function feature(p: string, ft: Feature, rnd: () => number): string {
+  switch (ft.kind) {
+    case "chapel":
+      return `<g transform="translate(${f(ft.x)} ${f(ft.y)}) scale(${ft.scale.toFixed(3)})">${chapel(rnd)}</g>`
+    case "fountain": {
+      const r = ft.r
+      return `<g transform="translate(${f(ft.x)} ${f(ft.y)})"><circle r="${f(r + 2)}" fill="rgba(0,0,0,.25)" transform="translate(2 3)"/><circle r="${f(r)}" fill="#cfc8b8"/><circle r="${f(r * 0.82)}" fill="url(#${p}water)"/><circle r="${f(r * 0.32)}" fill="#d9d2c2"/><circle r="${f(r * 0.18)}" fill="#e9f5fb"/><circle r="${f(r * 0.55)}" fill="none" stroke="#e9f5fb" stroke-width=".8" stroke-dasharray="1.5 2.5" opacity=".8"/></g>`
     }
+    case "gazebo": {
+      const r = ft.r
+      const oct = Array.from({ length: 8 }, (_, i) => {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8
+        return { x: Math.cos(a) * r, y: Math.sin(a) * r }
+      })
+      const ridges = oct.map((q) => `M0 0L${f(q.x)} ${f(q.y)}`).join("")
+      return `<g transform="translate(${f(ft.x)} ${f(ft.y)})"><path d="${polyD(oct, true)}" fill="rgba(0,0,0,.3)" transform="translate(3 4)"/><path d="${polyD(oct, true)}" fill="#8e4a32"/><path d="${ridges}" stroke="#c98a6a" stroke-width="1"/><circle r="${f(r * 0.14)}" fill="#e2c9a0"/></g>`
+    }
+    case "flowerbed": {
+      const colours = ["#e86a8a", "#f2c14e", "#f4f0e6", "#c45ad6", "#ff8a3d"]
+      let g = `<circle cx="${f(ft.x)}" cy="${f(ft.y)}" r="${f(ft.r)}" fill="#6b4a32"/>`
+      for (let i = 0; i < 7; i++) {
+        const a = rnd() * Math.PI * 2
+        const d = rnd() * ft.r * 0.7
+        g += `<circle cx="${f(ft.x + Math.cos(a) * d)}" cy="${f(ft.y + Math.sin(a) * d)}" r="1.6" fill="${colours[(rnd() * colours.length) | 0]}"/>`
+      }
+      return g
+    }
+    case "niches": {
+      const cell = 6
+      let lines = ""
+      if (ft.vertical) {
+        for (let y = ft.y + cell; y < ft.y + ft.h; y += cell)
+          lines += `M${f(ft.x)} ${f(y)}h${f(ft.w)}`
+        lines += `M${f(ft.x + ft.w / 2)} ${f(ft.y)}v${f(ft.h)}`
+      } else {
+        for (let x = ft.x + cell; x < ft.x + ft.w; x += cell)
+          lines += `M${f(x)} ${f(ft.y)}v${f(ft.h)}`
+      }
+      return `<rect x="${f(ft.x + 2)}" y="${f(ft.y + 3)}" width="${f(ft.w)}" height="${f(ft.h)}" fill="rgba(0,0,0,.3)"/><rect x="${f(ft.x)}" y="${f(ft.y)}" width="${f(ft.w)}" height="${f(ft.h)}" fill="#dcd5c6" stroke="#9c9381"/><path d="${lines}" stroke="#a89f8d" stroke-width=".6"/>`
+    }
+  }
+}
+
+function carPark(p: string, c: CarPark): string {
+  let g = `<rect x="${f(c.x)}" y="${f(c.y)}" width="${f(c.w)}" height="${f(c.h)}" rx="4" fill="#c9c4b3"/><rect x="${f(c.x + 2)}" y="${f(c.y + 2)}" width="${f(c.w - 4)}" height="${f(c.h - 4)}" rx="3" fill="#7d807c"/><rect x="${f(c.x + 2)}" y="${f(c.y + 2)}" width="${f(c.w - 4)}" height="${f(c.h - 4)}" fill="url(#${p}asph)"/>`
+  for (let x = c.x + 4; x < c.x + c.w - 4; x += 9) {
+    g += `<path d="M${f(x)} ${f(c.y + 4)}v14M${f(x)} ${f(c.y + c.h - 18)}v14" stroke="#e8e6dc" stroke-width=".7"/>`
+  }
+  for (const car of c.cars) {
+    g += `<rect x="${f(car.x + 1)}" y="${f(car.y + 1.5)}" width="5.8" height="11" rx="1.6" fill="rgba(0,0,0,.35)"/><rect x="${f(car.x)}" y="${f(car.y)}" width="5.8" height="11" rx="1.6" fill="${car.color}"/><rect x="${f(car.x + 0.7)}" y="${f(car.y + 2.4)}" width="4.4" height="2.4" rx=".6" fill="#2b3440" opacity=".85"/><rect x="${f(car.x + 0.7)}" y="${f(car.y + 7.4)}" width="4.4" height="1.8" rx=".6" fill="#2b3440" opacity=".7"/>`
   }
   return g
 }
 
-const cache = new Map<string, string>()
-
-/** Memoised `buildScenery`: status edits reuse the same string (and DOM). */
-export function getScenery(L: SiteLayout, seedKey: string, p: string): string {
-  const key = `${p}|${seedKey}|${L.key}`
-  let svg = cache.get(key)
-  if (svg === undefined) {
-    svg = buildScenery(L, seedKey, p)
-    if (cache.size > 8) cache.delete(cache.keys().next().value!)
-    cache.set(key, svg)
-  }
-  return svg
-}
-
-/**
- * Builds the scenery for a layout. `seedKey` (the cemetery id) keeps trees
- * and parked cars in the same place on every visit; `p` prefixes every id so
- * two maps can share a page.
- */
-export function buildScenery(
-  L: SiteLayout,
-  seedKey: string,
-  p: string
-): string {
-  const rnd = seededRandom(hashString(seedKey))
-  const P = L.plaza
-  const loop = L.loop
-  const loopBottom = loop.y + loop.h
-  const wall: RoundRect = {
-    x: loop.x - 30,
-    y: loop.y - 30,
-    w: loop.w + 60,
-    h: L.gate.y - (loop.y - 30),
-    r: loop.r + 30,
-  }
-  const B = L.bounds
+/** Builds the scenery for a plan; `p` prefixes ids so two maps can coexist. */
+export function buildScenery(P: SitePlan, p: string): string {
+  const rnd = seededRandom(hashString(`${P.seedKey}:svg`))
+  const B = P.bounds
+  const wall = polyD(P.boundary, true)
   let g = defs(p)
-
-  // Ground, the park lawn inside the wall, soft light/dark patches, texture.
-  g += `<rect x="${B.x - 2000}" y="${B.y - 2000}" width="${B.w + 4000}" height="${B.h + 4000}" fill="#3d6b2b"/>`
-  g += `<path d="${rrPath(wall)}" fill="#7fa955"/>`
-  const blobs = Math.round((wall.w * wall.h) / 12000)
-  for (let i = 0; i < blobs; i++) {
+  // Ground reaches past the furthest zoom-out (home ÷ 1.6), not further.
+  const M = Math.max(B.w, B.h) * 0.6
+  g += `<rect x="${f(B.x - M)}" y="${f(B.y - M)}" width="${f(B.w + 2 * M)}" height="${f(B.h + 2 * M)}" fill="#3d6b2b"/>`
+  g += `<path d="${wall}" fill="#7fa955"/>`
+  for (let i = 0, n = Math.round((B.w * B.h) / 14000); i < n; i++) {
     const r = 40 + rnd() * 110
-    g += `<ellipse cx="${f(wall.x + rnd() * wall.w)}" cy="${f(wall.y + rnd() * wall.h)}" rx="${f(r)}" ry="${f(r * (0.5 + rnd() * 0.5))}" fill="url(#${p}${rnd() > 0.5 ? "blobL" : "blobD"})"/>`
+    g += `<ellipse cx="${f(B.x + rnd() * B.w)}" cy="${f(B.y + rnd() * B.h)}" rx="${f(r)}" ry="${f(r * (0.5 + rnd() * 0.5))}" fill="url(#${p}${rnd() > 0.5 ? "blobL" : "blobD"})"/>`
   }
-  g += `<rect x="${B.x - 2000}" y="${B.y - 2000}" width="${B.w + 4000}" height="${B.h + 4000}" fill="url(#${p}grass)"/>`
-  g += `<path d="${rrPath(wall)}" fill="none" stroke="#d9d3c2" stroke-width="2.5"/><path d="${rrPath(wall)}" fill="none" stroke="rgba(0,0,0,.25)" transform="translate(1.5 2)"/>`
+  g += `<rect x="${f(B.x - M)}" y="${f(B.y - M)}" width="${f(B.w + 2 * M)}" height="${f(B.h + 2 * M)}" fill="url(#${p}grass)"/>`
+  g += `<path d="${wall}" fill="none" stroke="#d9d3c2" stroke-width="3"/><path d="${wall}" fill="none" stroke="rgba(0,0,0,.25)" transform="translate(1.5 2)"/>`
 
-  // Gravel walk inside the loop, plus walks between section rows.
-  const walk = rrPath(L.walk)
-  g += `<path d="${walk}" fill="none" stroke="#d6ccb2" stroke-width="6"/><path d="${walk}" fill="none" stroke="url(#${p}grav)" stroke-width="6"/>`
-  const walks = [
-    ...L.rowPaths.map(
-      (y) => `M${f(L.walk.x)} ${f(y)}H${f(L.walk.x + L.walk.w)}`
-    ),
-    ...L.colPaths.map(
-      (x) => `M${f(x)} ${f(L.walk.y)}V${f(L.walk.y + L.walk.h)}`
-    ),
-  ]
-  for (const d of walks) {
-    g += `<path d="${d}" stroke="#d6ccb2" stroke-width="8"/><path d="${d}" stroke="url(#${p}grav)" stroke-width="8"/>`
+  for (const w of P.water) {
+    const d = polyD(w, true)
+    g += `<path d="${d}" fill="#d8c9a0" stroke="#d8c9a0" stroke-width="7" stroke-linejoin="round"/><path d="${d}" fill="url(#${p}water)"/>`
   }
+  for (const isl of P.islands)
+    g += `<path d="${polyD(isl, true)}" fill="#86b45a" stroke="#d8c9a0" stroke-width="2"/><path d="${polyD(isl, true)}" fill="url(#${p}grass)"/>`
+  for (const w of P.walks) g += walk(p, w)
+  for (const r of P.roads) g += road(p, r)
+  const dashed = P.roads
+    .filter((r) => r.dashed)
+    .map((r) => polyD(r.pts, r.closed))
+    .join("")
+  if (dashed)
+    g += `<path d="${dashed}" fill="none" stroke="#efe9d2" stroke-width=".8" stroke-dasharray="7 9" opacity=".7"/>`
+  for (const z of P.plazas) {
+    const base =
+      z.surface === "lawn"
+        ? "#86b45a"
+        : z.surface === "gravel"
+          ? "#ddd4be"
+          : "#d8d2c6"
+    const tex = z.surface === "lawn" ? "grass" : "grav"
+    g += `<circle cx="${f(z.x)}" cy="${f(z.y)}" r="${f(z.r)}" fill="${base}"/><circle cx="${f(z.x)}" cy="${f(z.y)}" r="${f(z.r)}" fill="url(#${p}${tex})"/>`
+  }
+  for (const c of P.carParks) g += carPark(p, c)
 
-  // Roads: loop, avenue (through the gate), cross road, roundabout.
-  const loopD = rrPath(loop)
-  const above = L.avenueAbove ? `M0 ${f(loop.y)}V${f(P.y - P.r)}` : ""
-  const below = `M0 ${f(P.y + P.r)}V${f(L.gate.y + 60)}`
-  const cross = `M${f(loop.x)} ${f(P.y)}H${f(-P.r)}M${f(P.r)} ${f(P.y)}H${f(loop.x + loop.w)}`
-  const ring = `M${f(-P.r)} ${f(P.y)}a${f(P.r)} ${f(P.r)} 0 1 0 ${f(P.r * 2)} 0a${f(P.r)} ${f(P.r)} 0 1 0 ${f(-P.r * 2)} 0`
-  g +=
-    road(p, loopD, ROAD_W) +
-    road(p, above + below + cross, ROAD_W + 1) +
-    road(p, ring, ROAD_W + 1)
-  g += `<path d="${loopD}${above}${below}${cross}" fill="none" stroke="#efe9d2" stroke-width=".8" stroke-dasharray="7 9" opacity=".7"/>`
-
-  // Section beds: drop shadow, gravel, hedge, then the lawn blocks.
   let lawns = ""
-  for (const s of L.sections) {
+  for (const s of P.sections) {
     const { x, y, w, h } = s.bed
     g += `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="10" fill="#2c5a22" transform="translate(2 3)" opacity=".5"/><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="10" fill="#d7ceb4" stroke="#2f6326" stroke-width="5"/><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="10" fill="url(#${p}grav)"/>`
     for (const l of s.lawns) {
@@ -215,101 +160,35 @@ export function buildScenery(
     }
   }
   g += lawns
+  for (const ft of P.features) g += feature(p, ft, rnd)
+  const gy = P.gate.y
+  const gx = P.gate.x
+  g += `<path d="M${gx - 30} ${gy}h-10M${gx + 30} ${gy}h10" stroke="#ebe6d6" stroke-width="3"/><rect x="${gx - 38}" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/><rect x="${gx + 29}" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/>`
 
-  // Trees: random canopies kept off beds, roads, walks, plaza and car parks.
-  const blocked = (x: number, y: number) =>
-    L.sections.some(
-      ({ bed }) =>
-        x > bed.x - 14 &&
-        x < bed.x + bed.w + 14 &&
-        y > bed.y - 32 &&
-        y < bed.y + bed.h + 14
-    ) ||
-    Math.hypot(x - P.x, y - P.y) < P.r + 26 ||
-    (Math.abs(x) < 20 && (L.avenueAbove || y > P.y)) ||
-    (Math.abs(y - P.y) < 18 && x > loop.x - 12 && x < loop.x + loop.w + 12) ||
-    ringDistance(loop, x, y) < 14 ||
-    ringDistance(L.walk, x, y) < 7 ||
-    L.rowPaths.some(
-      (py) => Math.abs(y - py) < 9 && x > L.walk.x && x < L.walk.x + L.walk.w
-    ) ||
-    L.colPaths.some(
-      (px) => Math.abs(x - px) < 9 && y > L.walk.y && y < L.walk.y + L.walk.h
-    ) ||
-    (y > loopBottom - 4 && y < L.gate.y + 12 && Math.abs(x) < 190)
-  const inPark = (x: number, y: number) =>
-    x > wall.x && x < wall.x + wall.w && y > wall.y && y < wall.y + wall.h
   let shadows = ""
   let trees = ""
-  const tree = (x: number, y: number, r: number, k: number, n: number) => {
-    shadows += `<ellipse cx="${f(x + r * 0.55)}" cy="${f(y + r * 0.7)}" rx="${f(r * 1.25)}" ry="${f(r * 1.05)}" fill="rgba(10,25,5,.28)"/>`
+  for (const t of P.trees) {
+    shadows += `<ellipse cx="${f(t.x + t.r * 0.55)}" cy="${f(t.y + t.r * 0.7)}" rx="${f(t.r * 1.25)}" ry="${f(t.r * 1.05)}" fill="rgba(10,25,5,.28)"/>`
+    const n = 3 + ((t.x * 7 + t.y * 3) & 1)
     for (let j = 0; j < n; j++) {
       const a = rnd() * Math.PI * 2
-      const d = r * 0.45 * rnd()
-      trees += `<circle cx="${f(x + Math.cos(a) * d)}" cy="${f(y + Math.sin(a) * d)}" r="${f(r * (0.6 + rnd() * 0.35))}" fill="url(#${p}tg${k})"/>`
+      const d = t.r * 0.45 * rnd()
+      trees += `<circle cx="${f(t.x + Math.cos(a) * d)}" cy="${f(t.y + Math.sin(a) * d)}" r="${f(t.r * (0.6 + rnd() * 0.35))}" fill="url(#${p}tg${t.k})"/>`
     }
   }
-  const sx = B.x - 160
-  const sy = B.y - 160
-  const sw = B.w + 320
-  const sh = B.h + 320
-  const attempts = Math.min(2600, Math.round((sw * sh) / 1000))
-  for (let i = 0; i < attempts; i++) {
-    const x = sx + rnd() * sw
-    const y = sy + rnd() * sh
-    const inside = inPark(x, y)
-    if (blocked(x, y) || (inside && rnd() < 0.35)) continue
-    tree(
-      x,
-      y,
-      inside ? 5 + rnd() * 6 : 7 + rnd() * 9,
-      (rnd() * 4) | 0,
-      3 + ((rnd() * 3) | 0)
-    )
-  }
-  // Avenue trees: a formal row either side of the avenue and cross road.
-  const avenueTree = (x: number, y: number, i: number) => {
-    if (
-      L.sections.some(
-        ({ bed }) =>
-          x > bed.x - 6 &&
-          x < bed.x + bed.w + 6 &&
-          y > bed.y - 6 &&
-          y < bed.y + bed.h + 6
-      )
-    )
-      return
-    if (Math.hypot(x - P.x, y - P.y) < P.r + 22) return
-    if (
-      L.rowPaths.some((py) => Math.abs(y - py) < 9) ||
-      L.colPaths.some((px) => Math.abs(x - px) < 9)
-    )
-      return
-    const r = 4.6 + rnd() * 1.2
-    shadows += `<ellipse cx="${f(x + r * 0.6)}" cy="${f(y + r * 0.75)}" rx="${f(r * 1.2)}" ry="${f(r)}" fill="rgba(10,25,5,.3)"/>`
-    trees += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="url(#${p}tg${i % 2})"/><circle cx="${f(x - 1)}" cy="${f(y - 1)}" r="${f(r * 0.55)}" fill="url(#${p}tg2)" opacity=".8"/>`
-  }
-  for (
-    let y = (L.avenueAbove ? loop.y : P.y) + 20, i = 0;
-    y < loopBottom - 14;
-    y += 18, i++
-  ) {
-    avenueTree(-24, y, i)
-    avenueTree(24, y, i + 1)
-  }
-  for (let x = loop.x + 22, i = 0; x < loop.x + loop.w - 14; x += 18, i++) {
-    avenueTree(x, P.y - 24, i)
-    avenueTree(x, P.y + 24, i + 1)
-  }
+  return g + shadows + trees
+}
 
-  // Car parks and gate posts between the loop road and the boundary wall.
-  const lotY = loopBottom + 16
-  g += carPark(p, -172, lotY, rnd) + carPark(p, 72, lotY, rnd)
-  const gy = L.gate.y
-  g += `<path d="M-30 ${gy}h-10M30 ${gy}h10" stroke="#ebe6d6" stroke-width="3"/><rect x="-38" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/><rect x="29" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/>`
-  g += shadows + trees
+const cache = new Map<string, string>()
 
-  // Plaza and chapel, scaled to the roundabout.
-  g += `<g transform="translate(${f(P.x)} ${f(P.y)}) scale(${(P.r / 72).toFixed(3)})">${chapel(p, rnd)}</g>`
-  return g
+/** Memoised `buildScenery`: status edits reuse the same string (and DOM). */
+export function getScenery(P: SitePlan, p: string): string {
+  const key = `${p}|${P.seedKey}|${P.key}`
+  let svg = cache.get(key)
+  if (svg === undefined) {
+    svg = buildScenery(P, p)
+    if (cache.size > 8) cache.delete(cache.keys().next().value!)
+    cache.set(key, svg)
+  }
+  return svg
 }
