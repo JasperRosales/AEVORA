@@ -12,10 +12,18 @@ import type {
 } from "@/types/domain"
 
 const BASE = import.meta.env.VITE_NEON_API_URL as string | undefined
+/**
+ * Ops key — only for a local setup without Neon Auth. Never set it for a
+ * deployed build: every VITE_* value is bundled into the public page, and the
+ * API treats this key as an admin.
+ */
 const KEY = import.meta.env.VITE_NEON_API_KEY as string | undefined
 
-/** True when the Neon Function URL + key are present in the environment. */
-export const isNeonConfigured = Boolean(BASE && KEY)
+/**
+ * True when the API URL is set and calls can be authenticated: with Neon Auth
+ * (the normal case, no key needed) or, without it, with the ops key.
+ */
+export const isNeonConfigured = Boolean(BASE && (isAuthConfigured || KEY))
 
 export interface Attachment {
   id: string

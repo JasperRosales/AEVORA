@@ -37,9 +37,12 @@ npm install
 ### 2. Configure environment
 
 The Neon CLI syncs service credentials into `.env.local`. The frontend reads
-`VITE_NEON_API_URL`, `VITE_NEON_API_KEY`, and `VITE_NEON_AUTH_URL`; the API
-function reads `DATABASE_URL`, `API_KEY`, `NEON_AUTH_*`, and `AWS_*`. See
-[docs/getting-started.md](docs/getting-started.md) for the full table.
+`VITE_NEON_API_URL` and `VITE_NEON_AUTH_URL` (add both by hand — `neon env pull`
+doesn't write them); the API function reads `DATABASE_URL`, `API_KEY`,
+`NEON_AUTH_*`, and `AWS_*`. Never set `VITE_NEON_API_KEY` for a deployed build:
+`VITE_*` values are bundled into the public page and the API treats that key as
+an admin. See [docs/getting-started.md](docs/getting-started.md) for the full
+table.
 
 ### 3. Seed the database (first run only)
 
