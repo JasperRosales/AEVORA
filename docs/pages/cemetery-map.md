@@ -1,82 +1,100 @@
 # Cemetery Map
 
 **Sidebar entry:** Cemetery Map
-**Source:** `src/features/map/cemetery-map-page.tsx` (+ `plot-land-map.tsx`, `plot-map-canvas.tsx`, `plot-grid-builder.tsx`, `plot-list-view.tsx`, `plot-details-panel.tsx`)
+**Source:** `src/features/map/cemetery-map-page.tsx` (+ `map-toolbar.tsx`, `map-filters-panel.tsx`, `map-kpis.tsx`, `plot-details-panel.tsx`, `plot-grid-builder.tsx`, `plot-list-view.tsx`) and the shared aerial map in `src/features/site-map/`
 
-An interactive, visual view of every plot in a cemetery. Staff use it to find
-an open plot at a glance, check what surrounds it, jump to its details, and lay
-out new plots as a grid.
+An aerial site plan of one cemetery, drawn from the plots in the database.
+Staff use it to find an open plot at a glance, see what surrounds it, change
+its status, and jump to its reservation.
 
 ## Page structure
 
 ### KPI strip
 
 Five tiles computed for the selected cemetery: Available Plots, Reserved
-Plots, Occupied Plots, Plots Pending Verification, and Total Revenue (sum of
-prices of Occupied + Reserved plots).
+Plots, Occupied Plots, Plots to Verify, and Total Revenue (sum of prices of
+Occupied + Reserved plots).
 
-### Filter bar
+### Toolbar
 
-| Control         | Options                                                    |
-| --------------- | ---------------------------------------------------------- |
-| Cemetery        | every cemetery (defaults to the first one once data loads) |
-| Burial type     | All / Private / Vertical / Public                          |
-| Section         | All / every section present in the selected cemetery       |
-| Status          | All / every `PlotStatus` value                             |
-| Search          | free-text plot number                                      |
-| Clear Filters   | resets everything                                          |
-| Locate          | selects the plot whose number matches the search box       |
-| Build Plot Grid | opens the bulk grid builder (see below)                    |
-| Map / List      | toggles between the two views                              |
+Cemetery picker, a live caption (location and either the plot/section count
+or "N of M plots match the filters"), **Add plots** (opens the grid builder
+with the next unused section letter), and the **Map view / List view** toggle.
+In list view a search box filters by plot number or the name a plot is held
+for.
 
-A caption below the bar shows the active cemetery, its location, and how many
-plots match the current filters.
+### Layout
 
-### Map view (`PlotMapCard`)
+Three columns on wide screens — **plot details | map | filters**. Below
+1280 px the map spans the full width with details and filters side by side
+underneath; on phones everything stacks.
 
-- A **site-plan drawing** (`PlotLandMap`), not a table of cards: a land boundary
-  contains one parcel per section, and each parcel contains its plots. Section
-  parcels keep the proportions of their plot grid, so a 4 × 8 block reads as a
-  wide rectangle, a 6 × 6 block as a square, and a 10 × 10 block as a large
-  square. A section created with the grid builder appears automatically — no
-  hardcoded A–D list.
-- The **Layout** control above the map chooses how many section parcels to place
-  per row (1–4). Rows follow automatically, and the caption reads the result,
-  e.g. `2 col × 3 rows` for six sections. The drawing scales to fill the card.
-- Each plot cell is colored by status (see `plotStatusFill` in
-  `src/lib/status.ts`: green = Available, blue = Reserved, red = Occupied,
-  yellow = Waiting for Checking, grey = Unavailable). A plot's position comes
-  from its `row` and `column` fields.
-- Plot numbers are printed on cells when the section grid is small enough to
-  stay readable; otherwise the tooltip carries the number and status.
-- Plots that don't match the active filters dim to 18% opacity rather than
-  disappearing, keeping the spatial context.
-- Clicking a cell selects it; clicking the land background clears the selection.
-  Ctrl/Cmd-click or Shift-click adds a plot to the selection, and clicking an
-  already-selected plot removes it. Hovering a cell shows a tooltip with the
-  plot number and status.
-- The **Group** button groups two or more selected plots under a shared name and
-  category (`PATCH /plots/group`). The group is drawn as one rounded card around
-  its plots, colored by category, with the group name and plot count badge above
-  it and a matching group chip below the map. Opening the dialog on an existing
-  group also offers **Ungroup**.
-- Plot types are `Typical Block`, `Premium Lot`, `Special Premium Lot`,
-  and `Lot with Trees`. Each category has its own outline color
-  (`plotCategoryStroke` in `src/lib/plot-category.ts`).
-- The **status palette** above the map applies a status to the selected plot
-  immediately (`PATCH /plots/:id`). Choosing **Available** also clears
-  `reserved_for`, so a freed plot can be reserved again. The store is updated in
-  place, so the map, KPIs and list reflect the change without a reload.
-- The **Add plots** button in the map header opens the grid builder with the
-  next unused section letter prefilled. Rows × columns in the builder sets the
-  new parcel's shape on the drawing.
-- The **Delete plot** button next to **Add plots** deletes the selected plot
-  after confirmation (`DELETE /plots/:id`). Reserved or occupied plots are
-  rejected by the API and must be freed first.
-- A compact legend below the drawing repeats the status colors for quick
-  reading.
-- With no plots in the cemetery, the card shows an empty state with a **Build
-  plot grid** shortcut.
+### Map (`SiteMap`)
+
+- **Generated from the database.** Each section becomes a gravel bed with lawn
+  blocks (cells split into blocks of about five, like a surveyed plan); a plot
+  sits at its `row` / `column`. Sections are arranged either side of a main
+  avenue with a **chapel roundabout** in the middle, a perimeter loop road,
+  gravel walks, trees, car parks and the main gate. The number of section
+  columns per side is chosen so the park comes out close to the map's shape,
+  so 4 large sections and 6 small ones both read well. A section created with
+  the grid builder appears automatically. Plots with a missing or duplicate
+  row/column are placed in extra rows under their section instead of being
+  hidden.
+- **Scenery is seeded by the cemetery id**, so trees and parked cars stay in
+  the same place on every visit.
+- **Zoom and pan:** mouse wheel or trackpad, drag, pinch on touch screens, the
+  **+ / −** buttons, or the keyboard (arrow keys pan, `+` / `-` zoom, `0` shows
+  the whole cemetery, `Esc` clears the selection). Camera moves are animated
+  (and instant with reduced motion). Changing a plot's status never resets the
+  view; switching cemetery re-frames it.
+- **Level of detail:** plot numbers appear on cells once they are large enough
+  to read; occupied plots show a headstone. Section, chapel and entrance labels
+  keep a constant on-screen size and shrink to fit their parcel when zoomed out.
+- **Search** (top left) finds plots by number or by the name a plot is held
+  for, with keyboard-navigable suggestions; picking one selects it and flies
+  to it.
+- **Layers** (top right): **Status** colours (green Available, blue Reserved,
+  red Occupied, yellow Waiting for Checking, grey Unavailable), **Plot type**
+  colours (the category colours from `src/lib/plot-category.ts`), or
+  **Aerial**, which hides the colours to show the grounds.
+- **Legend** (bottom left) shows live counts; on the Status layer each chip
+  toggles that status in the filter.
+- **Overview** inset (bottom right) shows the whole park and the current view;
+  click or drag in it to move.
+- **Full screen** button for the map alone.
+- Hovering a plot shows its number, status and holder; clicking selects it,
+  clicking open ground clears the selection.
+- Plots that don't match the filters dim rather than disappear, keeping the
+  spatial context.
+
+### Filters panel (`MapFiltersPanel`)
+
+Section dropdown, **status** and **plot type** checkboxes with live counts
+(counts follow the section filter), and quick actions: **Locate plot** (focuses
+the map search), **Next available** (selects and flies to the next Available
+plot that passes the filters), **Clear filters**, and **Reset view**.
+
+### Details panel (`PlotDetailsCard`)
+
+When a plot is selected: a live crop of the map around the plot, its status,
+cemetery, type, size, price, group, who it is reserved for, and — if a
+reservation exists — its number and information-checking badge.
+
+- **Set status** applies a status immediately (`PATCH /plots/:id`). Choosing
+  **Available** also clears `reserved_for`, so a freed plot can be reserved
+  again. The store updates in place, so the map, KPIs, counts and list follow.
+- The main action fits the plot's state: **Reserve this plot** (Available —
+  opens the create-reservation form prefilled), **Review request** + **View
+  booking** (Waiting for Checking, or a reservation not yet `Verified`), or
+  **View reservation** (Reserved/Occupied).
+- **Map** flies to the plot, **Edit** opens the plot edit dialog (type,
+  category, size, price, status, reserved-for), **Delete** deletes it after
+  confirmation (`DELETE /plots/:id`; reserved or occupied plots are rejected by
+  the API and must be freed first).
+
+The reservation dialog is shared with the Overview page
+(`src/features/shared/reservation-review-modal.tsx`).
 
 ### Plot grid builder (`PlotGridBuilderModal`)
 
@@ -133,6 +151,6 @@ endpoints, staff-guarded). The grid builder posts to `POST /plots/grid`
 changes use `PATCH /plots/group` and `PATCH /plots/:id`.
 
 The mobile [client portal](client-portal.md) reads the same plots through
-`GET /client/plots?scope=all` and renders the same section grid, so an admin
+`GET /client/plots?scope=all` and renders the same aerial map, so an admin
 layout is immediately visible to families. The same endpoint without `scope=all`
 still returns Available plots only, which is what the portal's list view uses.

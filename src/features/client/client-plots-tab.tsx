@@ -6,14 +6,12 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useMemo, useRef, useState, type FormEvent } from "react"
 import { motion } from "motion/react"
 import { Modal } from "@/components/ui/modal"
 import { reloadClientData, useClientData } from "@/data/client-store"
 import {
   createClientReservation,
-  fetchClientMapPlaceholder,
-  type ClientMapPlaceholder,
   type ClientPlot,
   type ClientReservation,
 } from "@/lib/client-api"
@@ -71,48 +69,11 @@ export function PlotsTab({
   const [selected, setSelected] = useState<ClientPlot | null>(null)
   const [paying, setPaying] = useState<ClientReservation | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [mapLayoutState, setMapLayoutState] = useState<{
-    cemeteryId: string
-    status: "ready" | "error"
-    layout?: ClientMapPlaceholder
-    error?: string
-  } | null>(null)
 
   const cemeteries = useMemo(
     () => Array.from(new Set(plots.map((p) => p.cemetery))).sort(),
     [plots]
   )
-  const mapCemeteryId =
-    cemetery === "All"
-      ? null
-      : (plots.find((plot) => plot.cemetery === cemetery)?.cemetery_id ?? null)
-
-  useEffect(() => {
-    if (view !== "map" || !mapCemeteryId) return
-    let active = true
-    fetchClientMapPlaceholder(mapCemeteryId)
-      .then((layout) => {
-        if (active) {
-          setMapLayoutState({
-            cemeteryId: mapCemeteryId,
-            status: "ready",
-            layout,
-          })
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setMapLayoutState({
-            cemeteryId: mapCemeteryId,
-            status: "error",
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [mapCemeteryId, view])
 
   const availablePlots = useMemo(
     () => plots.filter((p) => p.status === "Available"),
@@ -302,22 +263,12 @@ export function PlotsTab({
               ))}
             </div>
           </Card>
-        ) : mapLayoutState?.cemeteryId !== mapCemeteryId || !mapLayoutState ? (
-          <Card>
-            <p className="text-sm text-deep/60">Loading cemetery map…</p>
-          </Card>
-        ) : mapLayoutState.status === "error" ? (
-          <Card>
-            <p className="text-sm text-red-700">
-              Could not load the saved cemetery map: {mapLayoutState.error}
-            </p>
-          </Card>
         ) : (
           <ClientPlotMap
             plots={plots}
             cemetery={cemetery}
             category={category}
-            mapPlaceholder={mapLayoutState.layout ?? null}
+            selectedId={details?.id ?? null}
             onSelect={setDetails}
           />
         )

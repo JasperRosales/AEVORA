@@ -72,18 +72,18 @@ notice and the write routes return `403`.
 The buying journey starts here. The tab opens on the **Map** view for the first
 cemetery that has an available plot, and can be switched to **List**.
 
-- **Map** (`ClientPlotMap`): the same site-plan drawing the office uses
-  (`PlotLandMap`), derived from the plots themselves (any number of sections,
-  rows and columns). Sections are drawn as full-width land parcels, stacked on
-  the narrow portal so cells stay readable, and the drawing scales to the portal
-  width.
-  - Cells are colored by status — green Available, blue Reserved, red Occupied,
+- **Map** (`ClientPlotMap`): the same aerial site plan the office uses
+  (`SiteMap`), generated from the plots themselves (any number of sections,
+  rows and columns). On the portal the sections are stacked into a portrait
+  park so cells stay readable; pinch or **+ / −** to zoom, drag to move, and
+  the search box finds a plot by number.
+  - Plots are colored by status — green Available, blue Reserved, red Occupied,
     yellow Waiting for Checking, grey Unavailable — with a legend.
-  - Tapping a cell opens a details sheet with the plot number, cemetery,
+  - Tapping a plot opens a details sheet with the plot number, cemetery,
     section, row/column, burial type, size, price and status.
   - Only **Available** plots show a **Reserve this plot** button; other statuses
     explain that the plot can't be reserved right now.
-  - The burial-type filter dims non-matching cells so the grid keeps its shape.
+  - The burial-type filter dims non-matching plots so the plan keeps its shape.
   - A cemetery selector chooses which layout to show; "All cemeteries" asks for
     a specific one.
 - **List**: cards for every **Available** plot, eight at a time with a **Show

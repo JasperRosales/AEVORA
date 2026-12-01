@@ -1,48 +1,43 @@
-import {
-  Banknote,
-  CalendarCheck,
-  CheckCircle,
-  Clock,
-  Home,
-  Search,
-} from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { LayoutGrid, Plus } from "lucide-react"
+import { useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { Card } from "@/components/ui/card"
-import { KpiTile } from "@/components/ui/kpi-tile"
 import { updatePlotRow, useData } from "@/data/store"
-import { formatCurrency } from "@/lib/format"
-import { fadeUp, pageSwap, stagger } from "@/lib/motion"
-import {
-  fetchMapPlaceholder,
-  updatePlot,
-  type CemeteryMapPlaceholder,
-} from "@/lib/neon-api"
-import { PLOT_CATEGORIES } from "@/lib/plot-category"
-import { plotStatusFill } from "@/lib/status"
-import type {
-  Plot,
-  PlotCategory,
-  PlotStatus,
-  Reservation,
-} from "@/types/domain"
 import { CreateReservationModal } from "@/features/overview/overview-action-modals"
 import {
   DeletePlotModal,
   EditPlotModal,
 } from "@/features/shared/record-dialogs"
 import { ReservationDetailsModal } from "@/features/shared/reservation-review-modal"
+import {
+  buildSiteLayout,
+  type SitePlot,
+} from "@/features/site-map/site-geometry"
+import {
+  SiteMap,
+  useMapIdPrefix,
+  type SiteMapHandle,
+} from "@/features/site-map/site-map"
+import { fadeUp, pageSwap, stagger } from "@/lib/motion"
+import { updatePlot } from "@/lib/neon-api"
+import type { Plot, PlotStatus, Reservation } from "@/types/domain"
+import {
+  MapFiltersPanel,
+  hasFilters,
+  matchesFilters,
+  NO_FILTERS,
+  toggled,
+  type MapFilters,
+} from "./map-filters-panel"
+import { MapKpis } from "./map-kpis"
+import { MapToolbar } from "./map-toolbar"
 import { PlotDetailsCard } from "./plot-details-panel"
 import { PlotGridBuilderModal } from "./plot-grid-builder"
 import { PlotListView } from "./plot-list-view"
-import { PlotMapCard } from "./plot-map-canvas"
-import { PlotMapPlaceholderModal } from "./plot-map-placeholder-modal"
 
-/**
- * Latest active reservation for a plot. Cancelled bookings are ignored: the
- * map panel reflects the plot's current state, while the Reservations screen
- * keeps the full history.
- */
+const collator = new Intl.Collator(undefined, { numeric: true })
+
+/** Latest non-cancelled reservation for a plot (the map shows current state). */
 function reservationForPlot(
   reservations: Reservation[],
   plot: Plot
@@ -53,32 +48,36 @@ function reservationForPlot(
       r.plotNumber === plot.plotNumber &&
       r.status !== "Cancelled"
   )
-  if (matches.length === 0) return null
-  return matches.slice().sort((a, b) => b.date.localeCompare(a.date))[0]
+  return matches.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+}
+
+function toSitePlot(p: Plot): SitePlot {
+  return {
+    id: p.id,
+    label: p.plotNumber,
+    section: p.section,
+    row: p.row,
+    column: p.column,
+    status: p.status,
+    category: p.type,
+    groupName: p.groupName,
+    holder: p.reservedFor || undefined,
+  }
 }
 
 /**
- * Cemetery map page: KPI strip, filter bar, and a Map/List view of every
- * plot in the selected cemetery.
+ * Cemetery map: KPI strip, then plot details | aerial site plan | filters.
+ * The plan is generated from the plots in the database, so sections built
+ * with the grid builder appear on it straight away.
  */
 export function CemeteryMapPage() {
   const { cemeteries, plots, reservations } = useData()
   const [cemeteryId, setCemeteryId] = useState("")
-  // Falls back to the first cemetery until the user picks one (data loads async).
   const activeCemeteryId = cemeteryId || cemeteries[0]?.id || ""
-  const [category, setCategory] = useState<PlotCategory | "All">("All")
-  const [section, setSection] = useState("All")
-  const [status, setStatus] = useState<PlotStatus | "All">("All")
-  const [search, setSearch] = useState("")
+  const [filters, setFilters] = useState<MapFilters>(NO_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<"Map" | "List">("Map")
-  const [sectionColumns, setSectionColumns] = useState(2)
   const [builderOpen, setBuilderOpen] = useState(false)
-  const [mapPlaceholderOpen, setMapPlaceholderOpen] = useState(false)
-  const [savedMapPlaceholder, setSavedMapPlaceholder] = useState<{
-    cemeteryId: string
-    layout: CemeteryMapPlaceholder
-  } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -89,35 +88,34 @@ export function CemeteryMapPage() {
     reservation: Reservation
     mode: "view" | "review"
   } | null>(null)
+  const mapRef = useRef<SiteMapHandle>(null)
+  const idPrefix = useMapIdPrefix()
 
-  const sections = useMemo(
-    () =>
-      [
-        ...new Set(
-          plots
-            .filter((p) => p.cemeteryId === activeCemeteryId)
-            .map((p) => p.section)
-        ),
-      ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+  const cemetery = cemeteries.find((c) => c.id === activeCemeteryId)
+  const cemeteryPlots = useMemo(
+    () => plots.filter((p) => p.cemeteryId === activeCemeteryId),
     [activeCemeteryId, plots]
   )
-
-  const visiblePlots = useMemo(
+  const sections = useMemo(
     () =>
-      plots.filter(
-        (p) =>
-          p.cemeteryId === activeCemeteryId &&
-          (category === "All" || p.type === category) &&
-          (section === "All" || p.section === section) &&
-          (status === "All" || p.status === status) &&
-          (!search.trim() ||
-            p.plotNumber.toLowerCase().includes(search.trim().toLowerCase()))
-      ),
-    [activeCemeteryId, category, section, status, search, plots]
+      [...new Set(cemeteryPlots.map((p) => p.section))].sort(collator.compare),
+    [cemeteryPlots]
+  )
+  const layout = useMemo(
+    () => buildSiteLayout(cemeteryPlots.map(toSitePlot)),
+    [cemeteryPlots]
+  )
+  const filtered = useMemo(
+    () => cemeteryPlots.filter((p) => matchesFilters(p, filters)),
+    [cemeteryPlots, filters]
+  )
+  const visibleIds = useMemo(
+    () => (hasFilters(filters) ? new Set(filtered.map((p) => p.id)) : null),
+    [filtered, filters]
   )
 
-  // Pre-fill the form with the first unused section letter, so "Add plot"
-  // creates a new parcel instead of extending section A by accident.
+  // The grid builder pre-fills the first unused letter, so "Add plots" makes a
+  // new parcel instead of extending section A by accident.
   const nextSection = useMemo(() => {
     const used = new Set(sections)
     for (let i = 0; i < 26; i++) {
@@ -127,36 +125,38 @@ export function CemeteryMapPage() {
     return "A"
   }, [sections])
 
-  // Derive the selected plot from the store by id rather than keeping a
-  // snapshot: status changes, bookings and edits replace the row, and the
-  // details panel should always show the fresh version.
+  // Derived from the store by id: edits replace the row, the panel follows.
   const selected = useMemo(
     () =>
-      selectedId ? (plots.find((p) => p.id === selectedId) ?? null) : null,
-    [plots, selectedId]
+      selectedId
+        ? (cemeteryPlots.find((p) => p.id === selectedId) ?? null)
+        : null,
+    [cemeteryPlots, selectedId]
   )
-
   const selectedReservation = useMemo(
     () => (selected ? reservationForPlot(reservations, selected) : null),
     [reservations, selected]
   )
 
-  const stats = useMemo(() => {
-    const list = plots.filter((p) => p.cemeteryId === activeCemeteryId)
-    return {
-      available: list.filter((p) => p.status === "Available").length,
-      reserved: list.filter((p) => p.status === "Reserved").length,
-      occupied: list.filter((p) => p.status === "Occupied").length,
-      pending: list.filter((p) => p.status === "Waiting for Checking").length,
-      revenue: list
-        .filter((p) => p.status === "Occupied" || p.status === "Reserved")
-        .reduce((sum, p) => sum + p.price, 0),
-    }
-  }, [activeCemeteryId, plots])
-
-  function selectPlot(plot: Plot | null) {
-    setSelectedId(plot?.id ?? null)
+  function selectPlot(id: string | null) {
+    setSelectedId(id)
     setStatusError(null)
+  }
+
+  function showOnMap(id: string) {
+    selectPlot(id)
+    mapRef.current?.flyTo(id)
+  }
+
+  /** Next Available plot (that passes the filters) after the selected one. */
+  function nextAvailable() {
+    const order = layout.plots
+    const start = order.findIndex((p) => p.id === selectedId)
+    const ids = new Set(filtered.map((p) => p.id))
+    const rotated = [...order.slice(start + 1), ...order.slice(0, start + 1)]
+    const next = rotated.find((p) => p.status === "Available" && ids.has(p.id))
+    if (next) showOnMap(next.id)
+    else setNotice("No available plots match the current filters.")
   }
 
   async function changePlotStatus(plot: Plot, next: PlotStatus) {
@@ -178,55 +178,32 @@ export function CemeteryMapPage() {
     }
   }
 
-  function viewReservation(reservation: Reservation | null) {
-    if (!reservation) {
-      setNotice("No reservation is linked to this plot yet.")
-      return
-    }
-    setReservationModal({ reservation, mode: "view" })
+  function openReservation(
+    reservation: Reservation | null,
+    mode: "view" | "review"
+  ) {
+    if (reservation) setReservationModal({ reservation, mode })
+    else
+      setNotice(
+        mode === "view"
+          ? "No reservation is linked to this plot yet."
+          : "No information-checking request is linked to this plot yet."
+      )
   }
 
-  function reviewReservation(reservation: Reservation | null) {
-    if (!reservation) {
-      setNotice("No information-checking request is linked to this plot yet.")
-      return
-    }
-    setReservationModal({ reservation, mode: "review" })
-  }
-
-  const cemetery = cemeteries.find((c) => c.id === activeCemeteryId)
-  const mapPlaceholder =
-    savedMapPlaceholder?.cemeteryId === activeCemeteryId
-      ? savedMapPlaceholder.layout
-      : null
-
-  useEffect(() => {
-    if (!activeCemeteryId) return
-    let active = true
-    fetchMapPlaceholder(activeCemeteryId)
-      .then((layout) => {
-        if (active) {
-          setSavedMapPlaceholder({ cemeteryId: activeCemeteryId, layout })
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setNotice(
-            `Could not load the saved map placeholder: ${
-              err instanceof Error ? err.message : String(err)
-            }`
-          )
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [activeCemeteryId])
-
-  async function reloadMapPlaceholder() {
-    const layout = await fetchMapPlaceholder(activeCemeteryId)
-    setSavedMapPlaceholder({ cemeteryId: activeCemeteryId, layout })
-  }
+  const filterPanel = (
+    <MapFiltersPanel
+      plots={cemeteryPlots}
+      sections={sections}
+      filters={filters}
+      onChange={setFilters}
+      onLocate={
+        view === "Map" ? () => mapRef.current?.focusSearch() : undefined
+      }
+      onNextAvailable={view === "Map" ? nextAvailable : undefined}
+      onResetView={view === "Map" ? () => mapRef.current?.home() : undefined}
+    />
+  )
 
   return (
     <motion.div
@@ -235,53 +212,7 @@ export function CemeteryMapPage() {
       animate="show"
       className="space-y-4"
     >
-      <motion.div
-        variants={stagger(0.06, 0.05)}
-        className="grid grid-cols-2 gap-3 md:grid-cols-5"
-      >
-        {(
-          [
-            {
-              label: "Available Plots",
-              value: stats.available,
-              icon: CheckCircle,
-              trend: { up: false, text: "6%" },
-            },
-            {
-              label: "Reserved Plots",
-              value: stats.reserved,
-              icon: CalendarCheck,
-              trend: { up: true, text: "2%" },
-            },
-            {
-              label: "Occupied Plots",
-              value: stats.occupied,
-              icon: Home,
-              trend: { up: false, text: "3%" },
-            },
-            {
-              label: "Plots to Verify",
-              value: stats.pending,
-              icon: Clock,
-              trend: { up: true, text: "4%" },
-            },
-            {
-              label: "Total Revenue",
-              value: formatCurrency(stats.revenue),
-              icon: Banknote,
-              trend: { up: true, text: "5%" },
-            },
-          ] as const
-        ).map(({ label, value, icon, trend }) => (
-          <KpiTile
-            key={label}
-            label={label}
-            value={value}
-            icon={icon}
-            trend={trend}
-          />
-        ))}
-      </motion.div>
+      <MapKpis plots={cemeteryPlots} />
 
       {notice && (
         <motion.div
@@ -300,165 +231,119 @@ export function CemeteryMapPage() {
       )}
 
       <motion.div variants={fadeUp}>
-        <Card>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={activeCemeteryId}
-              onChange={(e) => {
-                setCemeteryId(e.target.value)
-                setSection("All")
-                setSelectedId(null)
-              }}
-              className="rounded-lg border border-deep/30 bg-cream px-2 py-1.5 text-sm"
-            >
-              {cemeteries.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={category}
-              onChange={(e) =>
-                setCategory(e.target.value as PlotCategory | "All")
-              }
-              className="rounded-lg border border-deep/30 bg-cream px-2 py-1.5 text-sm"
-            >
-              <option value="All">All Types</option>
-              {PLOT_CATEGORIES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-            <select
-              value={section}
-              onChange={(e) => setSection(e.target.value)}
-              className="rounded-lg border border-deep/30 bg-cream px-2 py-1.5 text-sm"
-            >
-              <option value="All">All Sections</option>
-              {sections.map((s) => (
-                <option key={s} value={s}>
-                  Section {s}
-                </option>
-              ))}
-            </select>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as PlotStatus | "All")}
-              className="rounded-lg border border-deep/30 bg-cream px-2 py-1.5 text-sm"
-            >
-              <option value="All">All Statuses</option>
-              {Object.keys(plotStatusFill).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <div className="relative">
-              <Search
-                size={14}
-                className="absolute top-1/2 left-3 -translate-y-1/2 text-deep/50"
-              />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search plot number..."
-                className="rounded-lg border border-deep/30 bg-cream py-1.5 pr-3 pl-9 text-sm"
-              />
-            </div>
-            <button
-              onClick={() => {
-                setCemeteryId("")
-                setCategory("All")
-                setSection("All")
-                setStatus("All")
-                setSearch("")
-              }}
-              className="neu-button px-3 py-1.5 text-sm"
-            >
-              Clear Filters
-            </button>
-            <div className="ml-auto flex overflow-hidden rounded-lg border border-deep/30">
-              {(["Map", "List"] as const).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={`relative px-3 py-1.5 text-sm transition-colors duration-200 ${
-                    view === v ? "text-cream" : "text-navy hover:bg-deep/5"
-                  }`}
-                >
-                  {view === v && (
-                    <motion.span
-                      layoutId="map-view-toggle"
-                      transition={{
-                        type: "spring",
-                        stiffness: 440,
-                        damping: 34,
-                      }}
-                      className="absolute inset-0 bg-deep"
-                    />
-                  )}
-                  <span className="relative z-10">{v} View</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="mt-2 text-xs text-deep">
-            Now viewing <strong>{cemetery?.name ?? "no cemetery"}</strong>
-            {cemetery ? ` — ${cemetery.location}` : ""}. {visiblePlots.length}{" "}
-            plots match the current filters.
-          </p>
-        </Card>
+        <MapToolbar
+          cemeteries={cemeteries}
+          cemeteryId={activeCemeteryId}
+          onCemetery={(id) => {
+            setCemeteryId(id)
+            setFilters(NO_FILTERS)
+            setSelectedId(null)
+          }}
+          caption={`${cemetery ? `${cemetery.location} · ` : ""}${
+            hasFilters(filters)
+              ? `${filtered.length} of ${cemeteryPlots.length} plots match the filters`
+              : `${cemeteryPlots.length} plots in ${sections.length} sections`
+          }`}
+          view={view}
+          onView={(v) => {
+            setView(v)
+            // The list's search box isn't shown on the map; don't let its
+            // text keep dimming plots there.
+            if (v === "Map") setFilters((f) => ({ ...f, search: "" }))
+          }}
+          search={filters.search}
+          onSearch={(search) => setFilters({ ...filters, search })}
+          onAddPlots={() => setBuilderOpen(true)}
+        />
       </motion.div>
 
       <AnimatePresence mode="wait" initial={false}>
-        {view === "Map" ? (
-          <motion.div
-            key="map"
-            variants={pageSwap}
-            initial="hidden"
-            animate="show"
-            exit="exit"
-            className="grid gap-4 lg:grid-cols-[300px_1fr]"
-          >
-            <PlotDetailsCard
-              plot={selected}
-              reservation={selectedReservation}
-              onReserve={setReservingPlot}
-              onViewReservation={viewReservation}
-              onReviewReservation={reviewReservation}
-              onViewDetails={setEditingPlot}
-            />
-            <PlotMapCard
-              plots={plots}
-              cemeteryId={activeCemeteryId}
-              mapPlaceholder={mapPlaceholder}
-              category={category}
-              section={section}
-              status={status}
-              search={search}
-              selected={selected}
-              onSelect={selectPlot}
-              onAddPlot={() => setBuilderOpen(true)}
-              onMapPlaceholder={() => setMapPlaceholderOpen(true)}
-              onDeletePlot={setDeletingPlot}
-              onStatusChange={changePlotStatus}
-              statusBusy={statusBusy}
-              statusError={statusError}
-              sectionColumns={sectionColumns}
-              onSectionColumnsChange={setSectionColumns}
-            />
-          </motion.div>
-        ) : (
+        {view === "List" ? (
           <motion.div
             key="list"
             variants={pageSwap}
             initial="hidden"
             animate="show"
             exit="exit"
+            className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]"
           >
-            <PlotListView plots={visiblePlots} />
+            <PlotListView plots={filtered} />
+            {filterPanel}
+          </motion.div>
+        ) : cemeteryPlots.length === 0 ? (
+          <motion.div
+            key="empty"
+            variants={pageSwap}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+          >
+            <Card>
+              <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                <LayoutGrid size={28} className="text-deep/30" />
+                <p className="text-sm font-medium text-deep">
+                  {cemeteries.length === 0
+                    ? "Loading cemetery map…"
+                    : "No plots laid out in this cemetery yet."}
+                </p>
+                {cemeteries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBuilderOpen(true)}
+                    className="neu-button flex items-center gap-1.5 px-3 py-2 text-sm"
+                  >
+                    <Plus size={15} /> Build plot grid
+                  </button>
+                )}
+              </div>
+            </Card>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="map"
+            variants={pageSwap}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-[290px_minmax(0,1fr)_280px]"
+          >
+            <SiteMap
+              handleRef={mapRef}
+              layout={layout}
+              seedKey={activeCemeteryId}
+              idPrefix={idPrefix}
+              selectedId={selectedId}
+              onSelect={selectPlot}
+              visibleIds={visibleIds}
+              statusFilter={filters.statuses}
+              onStatusToggle={(s) =>
+                setFilters({
+                  ...filters,
+                  statuses: toggled(filters.statuses, s),
+                })
+              }
+              ariaLabel={`Site plan of ${cemetery?.name ?? "the cemetery"}`}
+              className="h-[clamp(460px,72vh,800px)] md:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1"
+            />
+            <div className="xl:col-start-1 xl:row-start-1">
+              <PlotDetailsCard
+                plot={selected}
+                reservation={selectedReservation}
+                layout={layout}
+                idPrefix={idPrefix}
+                onClose={() => selectPlot(null)}
+                onReserve={setReservingPlot}
+                onViewReservation={(r) => openReservation(r, "view")}
+                onReviewReservation={(r) => openReservation(r, "review")}
+                onEdit={setEditingPlot}
+                onDelete={setDeletingPlot}
+                onShowOnMap={(p) => showOnMap(p.id)}
+                onStatusChange={changePlotStatus}
+                statusBusy={statusBusy}
+                statusError={statusError}
+              />
+            </div>
+            <div className="xl:col-start-3 xl:row-start-1">{filterPanel}</div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -471,30 +356,7 @@ export function CemeteryMapPage() {
           onCreated={(message) => {
             setNotice(message)
             // Clear filters so the new plots are fully visible on the map.
-            setSection("All")
-            setStatus("All")
-            setCategory("All")
-            setSearch("")
-          }}
-        />
-      )}
-
-      {mapPlaceholderOpen && cemetery && (
-        <PlotMapPlaceholderModal
-          cemetery={cemetery}
-          plots={plots.filter((plot) => plot.cemeteryId === cemetery.id)}
-          onClose={() => setMapPlaceholderOpen(false)}
-          onSaved={async () => {
-            try {
-              await reloadMapPlaceholder()
-              setNotice("Map placeholder saved.")
-            } catch (err) {
-              setNotice(
-                `Map saved, but could not reload it: ${
-                  err instanceof Error ? err.message : String(err)
-                }`
-              )
-            }
+            setFilters(NO_FILTERS)
           }}
         />
       )}
@@ -528,6 +390,7 @@ export function CemeteryMapPage() {
         />
       )}
 
+      {/* A deleted plot drops out of the store, so `selected` clears itself. */}
       <DeletePlotModal
         record={deletingPlot}
         onClose={() => setDeletingPlot(null)}

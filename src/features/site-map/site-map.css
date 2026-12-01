@@ -1,0 +1,84 @@
+/* Aerial site map — styles that Tailwind utilities can't express on SVG. */
+
+.sm-svg {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.sm-svg.is-dragging {
+  cursor: grabbing;
+}
+
+.sm-svg:focus-visible {
+  outline: 3px solid var(--color-teal);
+  outline-offset: -3px;
+}
+
+.sm-plot {
+  cursor: pointer;
+}
+
+.sm-plot:hover {
+  stroke: #fff;
+  stroke-width: 1.6px;
+}
+
+.sm-deco,
+.sm-label,
+.sm-num {
+  pointer-events: none;
+}
+
+/* Plot numbers appear once a cell is big enough on screen to read them. */
+.sm-num {
+  display: none;
+  font:
+    700 4.3px "Segoe UI",
+    system-ui,
+    sans-serif;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: rgba(6, 22, 51, 0.6);
+  stroke-width: 0.9px;
+}
+
+.sm-svg.lod-num .sm-num {
+  display: block;
+}
+
+.sm-label text {
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+@keyframes sm-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.sm-pulse {
+  animation: sm-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-pulse {
+    animation: none;
+  }
+}
+
+/* The app styles every input as a raised cream pill (with !important); the
+   search sits inside its own floating pill, so flatten it there. */
+.sm-search-input,
+.sm-search-input:focus {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
