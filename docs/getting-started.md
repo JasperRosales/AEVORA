@@ -29,7 +29,7 @@ The frontend reads `VITE_*` variables, the API function reads the rest. They are
 | Variable                                                                             | Used by      | Purpose                                       |
 | ------------------------------------------------------------------------------------ | ------------ | --------------------------------------------- |
 | `VITE_NEON_API_URL`                                                                  | SPA          | Base URL of the deployed API function         |
-| `VITE_NEON_API_KEY`                                                                  | SPA          | Ops fallback key (also used by scripts/tests) |
+| `VITE_NEON_API_KEY`                                                                  | SPA          | **Leave unset.** Only for a local setup without Neon Auth; any `VITE_*` value is public in the built page, and the API treats this key as an admin |
 | `VITE_NEON_AUTH_URL`                                                                 | SPA          | Neon Auth base URL for the login client       |
 | `DATABASE_URL`                                                                       | API + seed   | Postgres connection (pooled)                  |
 | `DATABASE_URL_UNPOOLED`                                                              | API + seed   | Direct Postgres connection                    |

@@ -7,8 +7,8 @@ export default defineConfig({
     api: {
       name: "AEVORA API",
       source: "api/index.ts",
-      // Shared secret checked on every data route; pulled from .env.local at
-      // deploy time and exposed to the SPA as VITE_NEON_API_KEY.
+      // Ops secret (admin access for scripts/tests); pulled from .env.local at
+      // deploy time. Never expose it to the SPA as a VITE_* variable.
       env: { API_KEY: process.env.API_KEY! },
     },
   },
