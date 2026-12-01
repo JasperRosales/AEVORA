@@ -52,5 +52,10 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "core-js@3.51.0": true
+  },
+  "overrides": {
+    "better-auth": "1.7.29",
+    "@better-auth/core": "1.7.29",
+    "zod": "^4.6.7"
   }
 }
