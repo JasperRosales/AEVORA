@@ -1,11 +1,6 @@
 import { memo } from "react"
-import {
-  hashString,
-  PH,
-  PW,
-  type PlacedPlot,
-  type SiteLayout,
-} from "./site-geometry"
+import { hashString, PH, PW } from "./site-sections"
+import type { PlacedPlot, SiteLabel } from "./site-types"
 import { mapCategoryColor, mapStatusColor, type MapLayer } from "./site-palette"
 
 const FLOWERS = ["#ff6f91", "#ffd25e", "#ffffff"]
@@ -146,31 +141,24 @@ function Tag({
   )
 }
 
-/** Section, chapel and entrance labels. */
+/** Section, landmark and entrance labels from the plan. */
 export const SiteLabels = memo(function SiteLabels({
-  layout,
+  labels,
 }: {
-  layout: SiteLayout
+  labels: SiteLabel[]
 }) {
-  const P = layout.plaza
   return (
     <g pointerEvents="none">
-      {layout.sections.map((s) => (
+      {labels.map((l) => (
         <Tag
-          key={s.name}
-          x={s.labelX}
-          y={s.labelY}
-          text={`Section ${s.name}`}
-          fitWidth={s.bed.w + 14}
+          key={`${l.text}-${l.x}-${l.y}`}
+          x={l.x}
+          y={l.y}
+          text={l.text}
+          tone={l.tone}
+          fitWidth={l.fitWidth}
         />
       ))}
-      <Tag x={P.x} y={P.y - P.r - 20} text="Chapel" tone="#7c2e1f" />
-      <Tag
-        x={layout.gate.x}
-        y={layout.gate.y + 20}
-        text="Main Entrance"
-        tone="#061633"
-      />
     </g>
   )
 })

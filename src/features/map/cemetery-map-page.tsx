@@ -9,10 +9,8 @@ import {
   EditPlotModal,
 } from "@/features/shared/record-dialogs"
 import { ReservationDetailsModal } from "@/features/shared/reservation-review-modal"
-import {
-  buildSiteLayout,
-  type SitePlot,
-} from "@/features/site-map/site-geometry"
+import { buildSitePlan } from "@/features/site-map/site-plan"
+import type { SitePlot } from "@/features/site-map/site-types"
 import {
   SiteMap,
   useMapIdPrefix,
@@ -101,9 +99,14 @@ export function CemeteryMapPage() {
       [...new Set(cemeteryPlots.map((p) => p.section))].sort(collator.compare),
     [cemeteryPlots]
   )
-  const layout = useMemo(
-    () => buildSiteLayout(cemeteryPlots.map(toSitePlot)),
-    [cemeteryPlots]
+  // Each cemetery has its own park style; the id keeps it stable per visit.
+  const plan = useMemo(
+    () =>
+      buildSitePlan(cemeteryPlots.map(toSitePlot), {
+        seedKey: activeCemeteryId,
+        name: cemetery?.name,
+      }),
+    [cemeteryPlots, activeCemeteryId, cemetery?.name]
   )
   const filtered = useMemo(
     () => cemeteryPlots.filter((p) => matchesFilters(p, filters)),
@@ -150,7 +153,7 @@ export function CemeteryMapPage() {
 
   /** Next Available plot (that passes the filters) after the selected one. */
   function nextAvailable() {
-    const order = layout.plots
+    const order = plan.plots
     const start = order.findIndex((p) => p.id === selectedId)
     const ids = new Set(filtered.map((p) => p.id))
     const rotated = [...order.slice(start + 1), ...order.slice(0, start + 1)]
@@ -309,8 +312,7 @@ export function CemeteryMapPage() {
           >
             <SiteMap
               handleRef={mapRef}
-              layout={layout}
-              seedKey={activeCemeteryId}
+              plan={plan}
               idPrefix={idPrefix}
               selectedId={selectedId}
               onSelect={selectPlot}
@@ -322,14 +324,14 @@ export function CemeteryMapPage() {
                   statuses: toggled(filters.statuses, s),
                 })
               }
-              ariaLabel={`Site plan of ${cemetery?.name ?? "the cemetery"}`}
+              ariaLabel={`Map of ${cemetery?.name ?? "the cemetery"}`}
               className="h-[clamp(460px,72vh,800px)] md:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1"
             />
             <div className="xl:col-start-1 xl:row-start-1">
               <PlotDetailsCard
                 plot={selected}
                 reservation={selectedReservation}
-                layout={layout}
+                plan={plan}
                 idPrefix={idPrefix}
                 onClose={() => selectPlot(null)}
                 onReserve={setReservingPlot}

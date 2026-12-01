@@ -117,6 +117,7 @@ Key behaviours:
 
 - **Role routing** (`src/App.tsx`): `client` role → mobile portal; everyone else → staff dashboard. The staff dashboard's "all records" fetch only runs for staff/admin.
 - **Server-side scoping**: the client portal endpoints (`api/routes/client-routes.ts`) match the caller's auth email to their `clients` row — the UI never decides what a client may see, reserve or pay for. Portal writes (`POST /client/reservations`, `POST /client/payments`) take the owner from the session, lock the plot while booking, and file payments as Pending for staff to confirm.
+- **Sidebar** (`src/components/layout/sidebar.tsx`): collapses to an icon rail with the button at its foot or Ctrl/⌘+B; the choice is remembered per browser.
 - **Route code splitting** (`src/features/lazy-routes.ts`): each sidebar page is a separate lazy chunk, warmed on sidebar hover/focus. The shell passes `onNavigate`/`onPrefetch` down to each screen (`DashboardProps`) so in-page shortcuts — like the Overview quick actions — can switch pages and warm the target chunk.
 - **Auth**: every API call carries a short-lived Neon Auth JWT (15 min, cached in `src/lib/auth.ts`) or the ops `API_KEY`.
 - **Writes**: staff create records through `staffGuard`-protected POST routes in `api/routes/staff-data-routes.ts` (`/clients`, `/plots`, `/reservations`, `/payments`, `/reports`), reachable from the Overview quick actions. Families reserve and pay from the mobile portal through their own scoped routes (`/client/reservations`, `/client/payments`).

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react"
-import type { Rect } from "./site-geometry"
+import type { Rect } from "./site-types"
 
 /** Camera: world point at the centre of the box, and world units per pixel. */
 export interface View {

@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { cemeteryName } from "@/components/cemetery-selector"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/status-badge"
-import type { SiteLayout } from "@/features/site-map/site-geometry"
+import type { SitePlan } from "@/features/site-map/site-types"
 import { PlotLocator } from "@/features/site-map/site-map"
 import {
   MAP_STATUSES,
@@ -32,7 +32,7 @@ const BTN =
 export function PlotDetailsCard({
   plot,
   reservation,
-  layout,
+  plan,
   idPrefix,
   onClose,
   onReserve,
@@ -47,7 +47,7 @@ export function PlotDetailsCard({
 }: {
   plot: Plot | null
   reservation: Reservation | null
-  layout: SiteLayout
+  plan: SitePlan
   idPrefix: string
   onClose: () => void
   onReserve: (plot: Plot) => void
@@ -80,11 +80,7 @@ export function PlotDetailsCard({
         {plot ? (
           <motion.div key={plot.id} {...swap} className="space-y-3">
             <div className="relative">
-              <PlotLocator
-                layout={layout}
-                idPrefix={idPrefix}
-                plotId={plot.id}
-              />
+              <PlotLocator plan={plan} idPrefix={idPrefix} plotId={plot.id} />
               <span className="absolute bottom-2 left-2 rounded-md bg-navy/75 px-2 py-0.5 text-xs font-medium text-white">
                 Section {plot.section} · Row {plot.row}, Plot {plot.column}
               </span>

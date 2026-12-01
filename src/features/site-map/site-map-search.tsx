@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react"
 import { useMemo, useState, type RefObject } from "react"
-import type { PlacedPlot } from "./site-geometry"
+import type { PlacedPlot } from "./site-types"
 import { PANEL } from "./site-map-controls"
 import { mapStatusColor } from "./site-palette"
 

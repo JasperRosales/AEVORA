@@ -31,42 +31,43 @@ underneath; on phones everything stacks.
 
 ### Map (`SiteMap`)
 
-- **Generated from the database.** Each section becomes a gravel bed with lawn
-  blocks (cells split into blocks of about five, like a surveyed plan); a plot
-  sits at its `row` / `column`. Sections are arranged either side of a main
-  avenue with a **chapel roundabout** in the middle, a perimeter loop road,
-  gravel walks, trees, car parks and the main gate. The number of section
-  columns per side is chosen so the park comes out close to the map's shape,
-  so 4 large sections and 6 small ones both read well. A section created with
-  the grid builder appears automatically. Plots with a missing or duplicate
-  row/column are placed in extra rows under their section instead of being
-  hidden.
-- **Scenery is seeded by the cemetery id**, so trees and parked cars stay in
-  the same place on every visit.
-- **Zoom and pan:** mouse wheel or trackpad, drag, pinch on touch screens, the
-  **+ / −** buttons, or the keyboard (arrow keys pan, `+` / `-` zoom, `0` shows
-  the whole cemetery, `Esc` clears the selection). Camera moves are animated
-  (and instant with reduced motion). Changing a plot's status never resets the
-  view; switching cemetery re-frames it.
-- **Level of detail:** plot numbers appear on cells once they are large enough
-  to read; occupied plots show a headstone. Section, chapel and entrance labels
-  keep a constant on-screen size and shrink to fit their parcel when zoomed out.
-- **Search** (top left) finds plots by number or by the name a plot is held
-  for, with keyboard-navigable suggestions; picking one selects it and flies
-  to it.
-- **Layers** (top right): **Status** colours (green Available, blue Reserved,
-  red Occupied, yellow Waiting for Checking, grey Unavailable), **Plot type**
-  colours (the category colours from `src/lib/plot-category.ts`), or
-  **Aerial**, which hides the colours to show the grounds.
-- **Legend** (bottom left) shows live counts; on the Status layer each chip
-  toggles that status in the filter.
-- **Overview** inset (bottom right) shows the whole park and the current view;
-  click or drag in it to move.
-- **Full screen** button for the map alone.
-- Hovering a plot shows its number, status and holder; clicking selects it,
-  clicking open ground clears the selection.
-- Plots that don't match the filters dim rather than disappear, keeping the
-  spatial context.
+- **Generated from the database, different for every cemetery.** Each section
+  becomes a hedged gravel bed with lawn blocks (cells split into blocks of
+  about five); a plot sits at its `row` / `column`. The park around the
+  sections depends on the cemetery (`styleFor` in
+  `src/features/site-map/site-plan.ts`):
+
+  | Style           | Cemetery                 | Layout                                                                 |
+  | --------------- | ------------------------ | ---------------------------------------------------------------------- |
+  | Chapel cross    | Mt. Zion Memorial Park   | Sections either side of an avenue, chapel roundabout, loop road         |
+  | Garden lake     | Eternal Garden           | Sections around a lake with a gazebo island, footbridge and ring road   |
+  | Floral terraces | Batangas Floral Garden   | Staggered rows on a winding road lined with flowerbeds, fountain plaza  |
+  | Municipal grid  | Batangas Public Cemetery | Walled grid of lanes, apartment-niche walls, small chapel by the gate   |
+
+  Other cemeteries get a style from their name (e.g. "public" → grid), then
+  from a hash of the id. Sections created with the grid builder appear
+  automatically; plots with a missing or duplicate row/column go in extra
+  rows under their section instead of being hidden.
+- **3D view (default)**: a lit 3D scene (three.js, loaded on demand) with an
+  atmospheric sky, sun shadows, sky reflections on water, distance haze and
+  hills. Occupied plots carry headstones by plot type (flat markers, upright
+  slabs, crosses), with flowers on some; trees, hedges, the chapel, fountain,
+  gazebo, niche walls, parked cars and the boundary wall are modelled. Drag to
+  pan, right-drag or two fingers to rotate, scroll or pinch to zoom toward
+  the cursor; the **tilt** button looks straight down. Clicking a plot selects
+  it (white frame + pin); hovering shows its number and status.
+- **2D view**: the same plan as a flat aerial drawing (crisp on low-end
+  devices, and the fallback when WebGL isn't available). Plot numbers appear
+  once cells are big enough to read. The 3D/2D choice is remembered per
+  browser.
+- Both views: search by plot number or holder name (flies to the plot),
+  **Status / Plot type / Aerial** layers, keyboard control (arrows pan, `+` /
+  `-` zoom, `0` shows the whole cemetery, `Esc` clears the selection), a
+  legend with live counts whose status chips toggle the status filter, an
+  **Overview** inset showing the area in view (click to move), full screen,
+  and dimming (not hiding) of plots outside the filters. Status edits never
+  reset the camera; switching cemetery re-frames it. Scenery is seeded by the
+  cemetery id, so trees and cars stay put between visits.
 
 ### Filters panel (`MapFiltersPanel`)
 

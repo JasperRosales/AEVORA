@@ -82,3 +82,47 @@
   border-radius: 0 !important;
   box-shadow: none !important;
 }
+
+/* 3D view: HTML labels positioned each frame by the scene controller. */
+.sm3-label,
+.sm3-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  color: #fff;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  will-change: transform;
+}
+
+.sm3-label {
+  padding: 3px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.92;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.sm3-pin {
+  display: none;
+  margin-top: -10px;
+  padding: 4px 11px;
+  border: 2px solid #fff;
+  border-radius: 9px;
+  background: var(--color-navy);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.sm3-pin::after {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-color: var(--color-navy);
+  content: "";
+  transform: translateX(-50%);
+}
