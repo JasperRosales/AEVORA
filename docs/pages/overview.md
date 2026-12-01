@@ -16,9 +16,9 @@ cards, each living in its own module under `src/features/overview/`.
 2. **KPI strip** (`overview-kpis.tsx`) — Total Plots, Available, Reserved,
    Occupied, Waiting for Checking, computed from the filtered plots.
 3. **Plot Occupancy Overview** (`overview-occupancy.tsx`) — the occupancy rate
-   (Occupied + Reserved as a % of total) as a large figure, a segmented bar of
-   the five plot statuses with each share printed on it (hover or focus a part
-   for its count), and a count per status below.
+   (Occupied + Reserved as a % of total) as a ring meter beside a count per
+   status, then a segmented bar of the five plot statuses with each share
+   printed on it (hover or focus a part for its count).
 4. **Quick Actions** (`overview-quick-actions.tsx`) — shortcut tiles. Each one
    is live: **Add Client**, **Add Plot**, **Create Reservation**,
    **Record Payment**, and **Generate Report** open a form modal

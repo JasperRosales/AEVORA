@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/charts"
 import { KpiTile } from "@/components/ui/kpi-tile"
 import { insertReport, useData } from "@/data/store"
+import { chartAccent, chartDeep, chartTrack } from "@/lib/chart"
 import { formatCurrency } from "@/lib/format"
 import { PLOT_STATUS_ORDER, plotStatusColor } from "@/lib/status"
 import { EASE_OUT, fadeUp, stagger } from "@/lib/motion"
@@ -290,12 +291,16 @@ function CemeteryPlotAnalytics({
                 </span>
               </div>
               <div
-                className="h-2 overflow-hidden rounded-full bg-teal/15"
+                className="h-2.5 overflow-hidden rounded-full"
+                style={{ background: chartTrack }}
                 role="img"
                 aria-label={`${item.name}: ${item.occupancy}% occupied or reserved`}
               >
                 <motion.div
-                  className="h-full rounded-full bg-teal"
+                  className="h-full rounded-full"
+                  style={{
+                    background: `linear-gradient(90deg, ${chartAccent}, ${chartDeep})`,
+                  }}
                   initial={{ width: 0 }}
                   animate={{ width: `${item.occupancy}%` }}
                   transition={{

@@ -10,7 +10,10 @@ import {
 } from "react"
 import {
   chartAccent,
+  chartDeep,
   chartInk,
+  chartTint,
+  chartTrack,
   compactPeso,
   inkOn,
   niceTicks,
@@ -292,8 +295,53 @@ function indexAt(
 }
 
 /**
- * One series over time: a 2px line over a soft wash, the latest value and
- * the peak labelled, and a crosshair readout for any point.
+ * A smooth line through the points that never overshoots them (monotone
+ * cubic, Fritsch–Carlson), so a peak on the curve is a peak in the data.
+ */
+function smoothPath(pts: { x: number; y: number }[]): string {
+  const n = pts.length
+  const f = (v: number) => v.toFixed(1)
+  if (n < 3)
+    return pts.map((p, i) => `${i ? "L" : "M"}${f(p.x)},${f(p.y)}`).join("")
+  const m = pts
+    .slice(0, -1)
+    .map((p, i) => (pts[i + 1].y - p.y) / (pts[i + 1].x - p.x || 1))
+  const t = pts.map((_, i) =>
+    i === 0
+      ? m[0]
+      : i === n - 1
+        ? m[n - 2]
+        : m[i - 1] * m[i] <= 0
+          ? 0
+          : (m[i - 1] + m[i]) / 2
+  )
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      t[i] = t[i + 1] = 0
+      continue
+    }
+    const a = t[i] / m[i]
+    const b = t[i + 1] / m[i]
+    const h = a * a + b * b
+    if (h > 9) {
+      const k = 3 / Math.sqrt(h)
+      t[i] = k * a * m[i]
+      t[i + 1] = k * b * m[i]
+    }
+  }
+  let d = `M${f(pts[0].x)},${f(pts[0].y)}`
+  for (let i = 0; i < n - 1; i++) {
+    const p = pts[i]
+    const q = pts[i + 1]
+    const dx = (q.x - p.x) / 3
+    d += `C${f(p.x + dx)},${f(p.y + t[i] * dx)} ${f(q.x - dx)},${f(q.y - t[i + 1] * dx)} ${f(q.x)},${f(q.y)}`
+  }
+  return d
+}
+
+/**
+ * One series over time: a smooth 2px line over a soft wash, the latest
+ * value and the peak labelled, and a crosshair readout for any point.
  */
 export function TrendChart({
   data,
@@ -316,9 +364,7 @@ export function TrendChart({
   const xAt = (i: number) =>
     f.pad.left + (n === 1 ? f.plotW / 2 : (i / (n - 1)) * f.plotW)
   const pts = data.map((d, i) => ({ ...d, x: xAt(i), y: f.y(d.value) }))
-  const line = pts
-    .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join("")
+  const line = smoothPath(pts)
   const area = `${line}L${pts[n - 1].x},${f.base}L${pts[0].x},${f.base}Z`
   const last = n - 1
   const peak = data.reduce((m, d, i) => (d.value > data[m].value ? i : m), 0)
@@ -342,8 +388,9 @@ export function TrendChart({
         <svg width={width} height={height} className="block overflow-visible">
           <defs>
             <linearGradient id={wash} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor={chartAccent} stopOpacity={0.2} />
-              <stop offset="1" stopColor={chartAccent} stopOpacity={0.02} />
+              <stop offset="0" stopColor={chartAccent} stopOpacity={0.3} />
+              <stop offset="0.6" stopColor={chartAccent} stopOpacity={0.08} />
+              <stop offset="1" stopColor={chartAccent} stopOpacity={0} />
             </linearGradient>
           </defs>
           <Axes
@@ -375,6 +422,17 @@ export function TrendChart({
             />
             {labelled.map((i) => (
               <g key={i}>
+                {i === last && (
+                  <motion.circle
+                    cx={pts[i].x}
+                    cy={pts[i].y}
+                    r={10}
+                    fill={chartAccent}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 0.16 }}
+                    transition={{ duration: 0.4, delay: 0.85 }}
+                  />
+                )}
                 <motion.circle
                   cx={pts[i].x}
                   cy={pts[i].y}
@@ -451,8 +509,9 @@ function columnPath(x: number, w: number, top: number, base: number) {
 }
 
 /**
- * One series in columns (≤ 24px). Few columns are all labelled; many get
- * the peak and the latest labelled, and the rest read on hover.
+ * One series in columns (≤ 24px): the latest column in the accent, earlier
+ * ones a light step of it, and a hairline at the average. Few columns are
+ * all labelled; many get the latest and the peak, the rest read on hover.
  */
 export function ColumnChart({
   data,
@@ -476,10 +535,26 @@ export function ColumnChart({
   const slot = f.plotW / n
   const bw = Math.min(24, Math.max(2, slot * 0.62))
   const xAt = (i: number) => f.pad.left + slot * i + slot / 2
+  const last = n - 1
   const peak = data.reduce((m, d, i) => (d.value > data[m].value ? i : m), 0)
-  // Few columns: label each cap. Many: only the peak, whose label clears
-  // every neighbour (the card's header carries the latest change).
-  const labelled = n <= 8 ? data.map((_, i) => i) : [peak]
+  const labelled =
+    n <= 8
+      ? data.map((_, i) => i)
+      : peak !== last && Math.abs(xAt(peak) - xAt(last)) > 60
+        ? [peak, last]
+        : [last]
+  // A label sits above every column it spans, so it never cuts into one.
+  const labelY = (i: number) => {
+    const reach = 26
+    const top = Math.min(
+      ...data
+        .map((d, j) => ({ d, j }))
+        .filter(({ j }) => Math.abs(xAt(j) - xAt(i)) <= reach)
+        .map(({ d }) => f.y(d.value))
+    )
+    return top - 7
+  }
+  const avg = data.reduce((s, d) => s + d.value, 0) / n
   const signature = data.map((d) => `${d.label}:${d.value}`).join("|")
   const a = active === null ? null : data[active]
 
@@ -506,16 +581,16 @@ export function ColumnChart({
             {data.map((d, i) => {
               const top = f.y(d.value)
               if (d.value <= 0) return null
+              const strong = active === null ? i === last : active === i
               return (
                 <motion.path
                   key={`${d.label}-${i}`}
                   d={columnPath(xAt(i) - bw / 2, bw, top, f.base)}
-                  fill={chartAccent}
                   style={{ originY: 1 }}
-                  initial={{ scaleY: 0 }}
+                  initial={{ scaleY: 0, fill: chartTint }}
                   animate={{
                     scaleY: 1,
-                    opacity: active === null || active === i ? 1 : 0.45,
+                    fill: strong || n <= 8 ? chartAccent : chartTint,
                   }}
                   transition={{
                     scaleY: {
@@ -523,23 +598,69 @@ export function ColumnChart({
                       delay: 0.05 + i * Math.min(0.05, 0.6 / n),
                       ease: EASE_OUT,
                     },
-                    opacity: { duration: 0.15 },
+                    fill: { duration: 0.15 },
                   }}
                 />
               )
             })}
-            {labelled.map((i) =>
-              data[i].value > 0 ? (
-                <PointLabel
-                  key={i}
-                  x={edgeX(xAt(i), width)}
-                  y={f.y(data[i].value) - 7}
-                  text={compactPeso(data[i].value)}
-                  anchor={edgeAnchor(xAt(i), width)}
-                  delay={0.5}
+            {n > 2 && (
+              <motion.g
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.4, delay: 0.6 }}
+              >
+                <line
+                  x1={f.pad.left}
+                  x2={width - f.pad.right}
+                  y1={f.y(avg)}
+                  y2={f.y(avg)}
+                  stroke={chartInk.primary}
+                  strokeOpacity={0.4}
                 />
-              ) : null
+                <text
+                  x={f.pad.left + 4}
+                  y={f.y(avg) - 5}
+                  fontSize={10.5}
+                  fill={chartInk.secondary}
+                  stroke={chartInk.surface}
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  className="tabular-nums"
+                >
+                  avg {compactPeso(avg)}
+                </text>
+              </motion.g>
             )}
+            {labelled.map((i) => {
+              if (data[i].value <= 0) return null
+              const top = f.y(data[i].value)
+              const y = n <= 8 ? top - 7 : labelY(i)
+              return (
+                <g key={i}>
+                  {/* A label lifted over a taller neighbour keeps a leader
+                      down to its own column. */}
+                  {top - 7 - y > 6 && (
+                    <motion.line
+                      x1={xAt(i)}
+                      x2={xAt(i)}
+                      y1={y + 4}
+                      y2={top - 3}
+                      stroke={chartInk.secondary}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 0.7 }}
+                      transition={{ duration: 0.3, delay: 0.5 }}
+                    />
+                  )}
+                  <PointLabel
+                    x={edgeX(xAt(i), width)}
+                    y={y}
+                    text={compactPeso(data[i].value)}
+                    anchor={edgeAnchor(xAt(i), width)}
+                    delay={0.5}
+                  />
+                </g>
+              )
+            })}
           </g>
           <rect
             x={0}
@@ -571,8 +692,8 @@ export function ColumnChart({
 }
 
 /**
- * Horizontal bars, one per row, in the rows' own order: the count at the
- * bar's tip and its share beside it.
+ * A meter per row, in the rows' own order: each bar is the row's share of
+ * the whole (the track), with its count and share beside it.
  */
 export function BarList({
   rows,
@@ -582,41 +703,111 @@ export function BarList({
   ariaLabel: string
 }) {
   if (rows.length === 0) return <ChartEmpty />
-  const max = Math.max(1, ...rows.map((r) => r.value))
   const total = rows.reduce((s, r) => s + r.value, 0)
   return (
-    <ul aria-label={ariaLabel} className="space-y-1">
+    <ul aria-label={ariaLabel} className="space-y-2.5">
       {rows.map((r, i) => (
-        <li
-          key={r.label}
-          className="grid grid-cols-[minmax(0,8.5rem)_1fr] items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-white/50"
-        >
-          <span className="truncate text-xs font-medium text-deep">
-            {r.label}
-          </span>
-          <span className="flex min-w-0 items-center gap-2">
-            {r.value > 0 && (
-              <motion.span
-                className="h-3.5 shrink-0 rounded-r-[4px]"
-                style={{ background: chartAccent }}
-                initial={{ width: 0 }}
-                animate={{ width: `${(r.value / max) * 78}%` }}
-                transition={{ duration: 0.6, delay: i * 0.06, ease: EASE_OUT }}
-              />
-            )}
-            <strong className="text-sm text-navy tabular-nums">
-              {r.value}
-            </strong>
-            <span
-              className="text-[11px] tabular-nums"
-              style={{ color: chartInk.secondary }}
-            >
-              {sharePct(r.value, total)}%
+        <li key={r.label}>
+          <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
+            <span className="truncate font-medium text-deep">{r.label}</span>
+            <span className="shrink-0 tabular-nums">
+              <strong className="text-sm text-navy">{r.value}</strong>{" "}
+              <span style={{ color: chartInk.secondary }}>
+                · {sharePct(r.value, total)}%
+              </span>
             </span>
-          </span>
+          </div>
+          <div
+            className="h-2.5 overflow-hidden rounded-full"
+            style={{ background: chartTrack }}
+            role="img"
+            aria-label={`${r.label}: ${r.value} of ${total}`}
+          >
+            <motion.div
+              className="h-full rounded-full"
+              style={{
+                background: `linear-gradient(90deg, ${chartAccent}, ${chartDeep})`,
+              }}
+              initial={{ width: 0 }}
+              animate={{ width: `${total ? (r.value / total) * 100 : 0}%` }}
+              transition={{ duration: 0.6, delay: i * 0.06, ease: EASE_OUT }}
+            />
+          </div>
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * A single ratio as a ring: the share filled in the accent on a light
+ * track of the same hue, the figure in the middle.
+ */
+export function RingMeter({
+  value,
+  caption,
+  size = 132,
+}: {
+  /** 0–100. */
+  value: number
+  caption: string
+  size?: number
+}) {
+  const grad = `ring${useId().replace(/[^a-zA-Z0-9]/g, "")}`
+  const r = 52
+  const pct = Math.max(0, Math.min(100, value))
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg
+        viewBox="0 0 120 120"
+        width={size}
+        height={size}
+        role="img"
+        aria-label={`${pct}% ${caption}`}
+      >
+        <defs>
+          <linearGradient id={grad} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor={chartAccent} />
+            <stop offset="1" stopColor={chartDeep} />
+          </linearGradient>
+        </defs>
+        <circle
+          cx={60}
+          cy={60}
+          r={r}
+          fill="none"
+          stroke={chartTrack}
+          strokeWidth={11}
+        />
+        {pct > 0 && (
+          <motion.circle
+            key={pct}
+            cx={60}
+            cy={60}
+            r={r}
+            fill="none"
+            stroke={`url(#${grad})`}
+            strokeWidth={11}
+            strokeLinecap="round"
+            transform="rotate(-90 60 60)"
+            initial={{ pathLength: 0 }}
+            animate={{ pathLength: pct / 100 }}
+            transition={{ duration: 0.9, ease: EASE_OUT }}
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-[28px] leading-none font-bold text-navy">
+          {pct}%
+        </span>
+        <span
+          className="mt-1 text-[11px]"
+          style={{ color: chartInk.secondary }}
+        >
+          {caption}
+        </span>
+      </div>
+    </div>
   )
 }
 

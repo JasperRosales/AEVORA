@@ -19,6 +19,12 @@ export const chartInk = {
 
 /** The one colour for single-series charts: the UI's teal accent. */
 export const chartAccent = "#4f7894"
+/** The accent's dark end (the UI's deep navy), for gradients. */
+export const chartDeep = "#1f466b"
+/** A light step of the accent: the context marks beside an emphasised one. */
+export const chartTint = "#b4c6d2"
+/** The empty track of a meter: the accent at its lightest. */
+export const chartTrack = "#dde4e6"
 
 /** White or navy, whichever reads better on a filled mark. */
 export function inkOn(fill: string): string {
