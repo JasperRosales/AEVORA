@@ -205,15 +205,17 @@ function terraces({ drafts, targetAspect, rnd }: StyleInput): Arrangement {
     }
     y += LABEL_SPACE + rowH[r]
   }
-  roadY.push(y + BAND / 2)
+  // The last band holds the fountain roundabout (ring radius fountainR + 8,
+  // road 12 wide) and its label, so it sits low enough to clear the beds.
+  const fountainR = 30
+  roadY.push(y + Math.max(BAND / 2, fountainR + 8 + 6 + 20))
 
   const xs = beds.flatMap((b) => [b.x, b.x + b.draft.w])
   const left = Math.min(-80, ...xs) - 34
   const right = Math.max(80, ...xs) + 34
 
   // One serpentine road: along each band, U-turning at alternate ends.
-  // The last band holds the fountain roundabout, so it is split around it.
-  const fountainR = 30
+  // The last band is split around the fountain roundabout.
   const pts: Pt[] = []
   const tail: Pt[] = []
   roadY.forEach((ry, k) => {

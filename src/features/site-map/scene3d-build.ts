@@ -293,7 +293,8 @@ export function buildScene3D(
     ...M.flowerbeds(flowerbeds, plan.seedKey),
     ...M.trees(plan.trees, plan.seedKey),
     ...M.cars(plan.carParks),
-    Bld.boundaryWall(plan.boundary, plan.gate),
+    Bld.perimeterWall(plan.walls, plan.piers),
+    Bld.entrance(plan.gate, plan.name, aniso),
   ])
     scene.add(obj)
 

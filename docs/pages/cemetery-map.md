@@ -48,11 +48,18 @@ underneath; on phones everything stacks.
   from a hash of the id. Sections created with the grid builder appear
   automatically; plots with a missing or duplicate row/column go in extra
   rows under their section instead of being hidden.
+
+  Every park has a perimeter wall with piers, open only at the main entrance
+  (`src/features/site-map/site-wall.ts`). The entrance has two tall pillars,
+  iron gates swung open, and a board between the pillars carrying the
+  cemetery's name; in both views the entrance label shows the name too.
 - **3D view (default)**: a lit 3D scene (three.js, loaded on demand) with an
   atmospheric sky, sun shadows, sky reflections on water, distance haze and
   hills. Occupied plots carry headstones by plot type (flat markers, upright
   slabs, crosses), with flowers on some; trees, hedges, the chapel, fountain,
-  gazebo, niche walls, parked cars and the boundary wall are modelled. Drag to
+  gazebo, niche walls, parked cars, the perimeter wall and the entrance arch
+  with its name board are modelled. The floating name label over the gate
+  steps aside once you are close enough to read the board. Drag to
   pan, right-drag or two fingers to rotate, scroll or pinch to zoom toward
   the cursor; the **tilt** button looks straight down. Clicking a plot selects
   it (white frame + pin); hovering shows its number and status.

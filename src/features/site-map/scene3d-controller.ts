@@ -9,6 +9,8 @@ import type { PlacedPlot, Pt, SitePlan } from "./site-types"
 const FOV = 38
 const TILT = 0.95
 const TOP = 0.001
+/** A sign this wide on screen is legible, so its floating label steps aside. */
+const SIGN_READABLE_PX = 240
 const ease = (t: number) =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
@@ -40,7 +42,11 @@ export class SiteScene {
   private anim: { from: Pose; to: Pose; t0: number; dur: number } | null = null
   private ray = new THREE.Raycaster()
   private frame = new THREE.Group()
-  private labels: { el: HTMLDivElement; pos: THREE.Vector3 }[] = []
+  private labels: {
+    el: HTMLDivElement
+    pos: THREE.Vector3
+    sign?: number
+  }[] = []
   private pin: HTMLDivElement
   private pinPos: THREE.Vector3 | null = null
   private down: { x: number; y: number; t: number } | null = null
@@ -270,8 +276,18 @@ export class SiteScene {
       el.style.background = l.tone
       this.labelLayer.append(el)
       const at = l.at ?? { x: l.x, y: l.y, h: 6 }
-      return { el, pos: new THREE.Vector3(at.x, at.h, at.y) }
+      return { el, pos: new THREE.Vector3(at.x, at.h, at.y), sign: l.sign }
     })
+  }
+
+  /** Screen width in pixels of a level span `width` long centred on `pos`. */
+  private onScreenWidth(pos: THREE.Vector3, width: number, w: number): number {
+    const a = new THREE.Vector3(pos.x - width / 2, pos.y, pos.z)
+    const b = new THREE.Vector3(pos.x + width / 2, pos.y, pos.z)
+    a.project(this.camera)
+    b.project(this.camera)
+    if (a.z > 1 || b.z > 1) return 0
+    return (Math.hypot(b.x - a.x, b.y - a.y) / 2) * w
   }
 
   private project(
@@ -314,7 +330,11 @@ export class SiteScene {
     this.renderer.render(this.s3d.scene, this.camera)
     const w = this.host.clientWidth
     const h = this.host.clientHeight
-    for (const l of this.labels) this.project(l.pos, l.el, w, h)
+    for (const l of this.labels) {
+      if (l.sign && this.onScreenWidth(l.pos, l.sign, w) > SIGN_READABLE_PX)
+        l.el.style.display = "none"
+      else this.project(l.pos, l.el, w, h)
+    }
     if (this.pinPos) this.project(this.pinPos, this.pin, w, h)
     const now = performance.now()
     if (now - this.lastFoot > 120) {

@@ -1,5 +1,6 @@
 import { hashString, seededRandom } from "./site-sections"
 import { getNoiseUrls } from "./site-textures"
+import { GATE_PILLAR, GATE_PILLAR_W } from "./site-wall"
 import type { CarPark, Feature, Line, Pt, SitePlan } from "./site-types"
 
 /**
@@ -108,6 +109,28 @@ function carPark(p: string, c: CarPark): string {
   return g
 }
 
+/** Perimeter wall with piers, and the entrance: pillars, beam, open gates. */
+function perimeter(P: SitePlan): string {
+  const runs = P.walls.map((r) => polyD(r)).join("")
+  let g = `<path d="${runs}" fill="none" stroke="rgba(20,30,10,.32)" stroke-width="5" stroke-linecap="square" transform="translate(1.8 2.6)"/>`
+  g += `<path d="${runs}" fill="none" stroke="#a89e89" stroke-width="5" stroke-linecap="square" stroke-linejoin="round"/>`
+  g += `<path d="${runs}" fill="none" stroke="#efe8d8" stroke-width="3" stroke-linecap="square" stroke-linejoin="round"/>`
+  for (const p of P.piers)
+    g += `<rect x="${f(p.x - 3)}" y="${f(p.y - 3)}" width="6" height="6" fill="#f4eee1" stroke="#a89e89" stroke-width=".8"/>`
+  const { x, y } = P.gate
+  const half = GATE_PILLAR_W / 2
+  // Gate leaves, open into the park.
+  for (const side of [-1, 1]) {
+    const hx = x + side * (GATE_PILLAR - half)
+    const len = GATE_PILLAR - half - 0.5
+    g += `<path d="M${f(hx)} ${f(y)}l${f(-side * Math.cos(1.25) * len)} ${f(-Math.sin(1.25) * len)}" stroke="#2c3136" stroke-width="1.4"/>`
+  }
+  g += `<rect x="${f(x - GATE_PILLAR)}" y="${f(y - 2.2)}" width="${f(GATE_PILLAR * 2)}" height="4.4" fill="#e9e1cf" stroke="#a89e89" stroke-width=".8" opacity=".95"/>`
+  for (const side of [-1, 1])
+    g += `<rect x="${f(x + side * GATE_PILLAR - half - 1)}" y="${f(y - half - 1)}" width="${f(GATE_PILLAR_W + 2)}" height="${f(GATE_PILLAR_W + 2)}" fill="#f4eee1" stroke="#8f856f" stroke-width="1"/><circle cx="${f(x + side * GATE_PILLAR)}" cy="${f(y)}" r="2.2" fill="#ded5c1" stroke="#a89e89" stroke-width=".6"/>`
+  return g
+}
+
 /** Builds the scenery for a plan; `p` prefixes ids so two maps can coexist. */
 export function buildScenery(P: SitePlan, p: string): string {
   const rnd = seededRandom(hashString(`${P.seedKey}:svg`))
@@ -123,7 +146,6 @@ export function buildScenery(P: SitePlan, p: string): string {
     g += `<ellipse cx="${f(B.x + rnd() * B.w)}" cy="${f(B.y + rnd() * B.h)}" rx="${f(r)}" ry="${f(r * (0.5 + rnd() * 0.5))}" fill="url(#${p}${rnd() > 0.5 ? "blobL" : "blobD"})"/>`
   }
   g += `<rect x="${f(B.x - M)}" y="${f(B.y - M)}" width="${f(B.w + 2 * M)}" height="${f(B.h + 2 * M)}" fill="url(#${p}grass)"/>`
-  g += `<path d="${wall}" fill="none" stroke="#d9d3c2" stroke-width="3"/><path d="${wall}" fill="none" stroke="rgba(0,0,0,.25)" transform="translate(1.5 2)"/>`
 
   for (const w of P.water) {
     const d = polyD(w, true)
@@ -161,9 +183,7 @@ export function buildScenery(P: SitePlan, p: string): string {
   }
   g += lawns
   for (const ft of P.features) g += feature(p, ft, rnd)
-  const gy = P.gate.y
-  const gx = P.gate.x
-  g += `<path d="M${gx - 30} ${gy}h-10M${gx + 30} ${gy}h10" stroke="#ebe6d6" stroke-width="3"/><rect x="${gx - 38}" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/><rect x="${gx + 29}" y="${gy - 6}" width="9" height="12" fill="#f0ebdc" stroke="#9c937c"/>`
+  g += perimeter(P)
 
   let shadows = ""
   let trees = ""

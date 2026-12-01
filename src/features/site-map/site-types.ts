@@ -94,6 +94,11 @@ export interface SiteLabel {
   fitWidth?: number
   /** 3D anchor (plan x/y and height); defaults to (x, y) at 6 units. */
   at?: { x: number; y: number; h: number }
+  /**
+   * 3D: the same text is on a sign this wide at the anchor, so the label
+   * hides once the camera is close enough to read the sign itself.
+   */
+  sign?: number
 }
 
 export type MapStyle = "chapel" | "lake" | "terraces" | "grid"
@@ -103,15 +108,21 @@ export type MapStyle = "chapel" | "lake" | "terraces" | "grid"
  * same plan, so they always agree.
  */
 export interface SitePlan {
-  /** Changes only when the park's shape changes (not on status edits). */
+  /** Changes only when the park's shape or name changes (not on status edits). */
   key: string
   style: MapStyle
   seedKey: string
+  /** Cemetery name, on the sign over the entrance. */
+  name: string
   plots: PlacedPlot[]
   byId: Map<string, PlacedPlot>
   sections: SectionGeom[]
-  /** Park wall, closed polygon. */
+  /** Park outline (lawn edge), closed polygon. */
   boundary: Pt[]
+  /** The perimeter wall: the boundary as open runs, cut at the entrance. */
+  walls: Pt[][]
+  /** Small piers along the wall. */
+  piers: Pt[]
   roads: Line[]
   walks: Line[]
   water: Pt[][]
@@ -120,6 +131,7 @@ export interface SitePlan {
   plazas: Plaza[]
   features: Feature[]
   carParks: CarPark[]
+  /** Middle of the entrance opening, on the boundary. */
   gate: Pt
   trees: Tree[]
   labels: SiteLabel[]

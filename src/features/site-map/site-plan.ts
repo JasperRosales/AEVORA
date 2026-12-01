@@ -11,6 +11,7 @@ import {
 import { formalStyles, type Arrangement } from "./site-styles"
 import { gridStyles } from "./site-styles-grid"
 import { organicStyles } from "./site-styles-organic"
+import { GATE_SIGN_W, GATE_TOP, wallPiers, wallRuns } from "./site-wall"
 import type {
   CarPark,
   Feature,
@@ -139,7 +140,7 @@ function plantTrees(
     !a.features.every((f) => featureClear(p, f)) ||
     parks.some((r) => inRect(p, expandRect(r, 8))) ||
     distToPolyline(p, a.boundary, true) < 7 ||
-    Math.hypot(p.x - a.gate.x, p.y - a.gate.y) < 34
+    Math.hypot(p.x - a.gate.x, p.y - a.gate.y) < 48
 
   const trees: Tree[] = []
   const attempts = Math.min(3000, Math.round((area.w * area.h) / 1000))
@@ -219,15 +220,20 @@ export function buildSitePlan(
     40
   )
   const trees = plantTrees(a, sections, carParks, expandRect(bounds, 160), rnd)
+  const name = opts.name?.trim() ?? ""
+  const walls = wallRuns(a.boundary, a.gate)
 
   return {
-    key: `${style}|${sections.map((s) => `${s.name}:${s.bed.x | 0},${s.bed.y | 0},${s.bed.w},${s.bed.h}`).join("|")}`,
+    key: `${style}|${name}|${sections.map((s) => `${s.name}:${s.bed.x | 0},${s.bed.y | 0},${s.bed.w},${s.bed.h}`).join("|")}`,
     style,
     seedKey: opts.seedKey,
+    name,
     plots: placed,
     byId: new Map(placed.map((p) => [p.id, p])),
     sections,
     boundary: a.boundary,
+    walls,
+    piers: wallPiers(walls, a.gate),
     roads: a.roads,
     walks: a.walks,
     water: a.water,
@@ -247,12 +253,14 @@ export function buildSitePlan(
         at: { x: s.labelX, y: s.bed.y + 3, h: 5 },
       })),
       ...a.labels,
+      // Above the entrance arch in 3D, where the board carries the name too.
       {
         x: a.gate.x,
-        y: a.gate.y + 20,
-        text: "Main Entrance",
+        y: a.gate.y + 22,
+        text: name || "Main Entrance",
         tone: "#061633",
-        at: { x: a.gate.x, y: a.gate.y, h: 19 },
+        at: { x: a.gate.x, y: a.gate.y, h: GATE_TOP + 4 },
+        sign: GATE_SIGN_W,
       },
     ],
     bounds,
