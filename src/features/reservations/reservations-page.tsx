@@ -33,14 +33,13 @@ import type { Reservation } from "@/types/domain"
 /** Attachment upload/list backed by Neon Object Storage (the `assets` bucket). */
 function ReservationFiles({ reservation }: { reservation: Reservation }) {
   const { attachments } = useData()
-  const [busy, setBusy] = useState(false)
+  // Mounted per reservation (keyed by id), so it starts out loading.
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const rows = attachments.filter((a) => a.reservationId === reservation.id)
 
   useEffect(() => {
-    setBusy(true)
-    setError(null)
     loadAttachments(reservation.id)
       .catch((err) => setError(String(err)))
       .finally(() => setBusy(false))
@@ -182,8 +181,7 @@ export function ReservationsPage() {
             r.verification === verificationFilter) &&
           (categoryFilter === "All" ||
             (plotTypes.get(`${r.cemeteryId}:${r.plotNumber}`) ??
-              r.plotCategory) ===
-              categoryFilter)
+              r.plotCategory) === categoryFilter)
       ),
     [
       reservations,

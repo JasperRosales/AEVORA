@@ -29,18 +29,26 @@ export function StaffAccountsPage({ onBack }: { onBack: () => void }) {
   const [password, setPassword] = useState("")
   const [role, setRole] = useState<"staff" | "admin" | "client">("staff")
 
+  /** Fetches the list; state changes only when the request settles. */
+  const load = useCallback(
+    () =>
+      fetchStaff()
+        .then(setUsers)
+        .catch((err) => setError(String(err)))
+        .finally(() => setLoading(false)),
+    []
+  )
+
   const reload = useCallback(() => {
     setLoading(true)
     setError(null)
-    fetchStaff()
-      .then(setUsers)
-      .catch((err) => setError(String(err)))
-      .finally(() => setLoading(false))
-  }, [])
+    load()
+  }, [load])
 
+  // First load: `loading` already starts true.
   useEffect(() => {
-    reload()
-  }, [reload])
+    load()
+  }, [load])
 
   async function onCreate(event: FormEvent) {
     event.preventDefault()
