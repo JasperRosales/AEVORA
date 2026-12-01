@@ -13,6 +13,7 @@ import * as Bld from "./scene3d-buildings"
 import * as M from "./scene3d-models"
 import { mapCategoryColor, mapStatusColor, type MapLayer } from "./site-palette"
 import { PH, PW } from "./site-sections"
+import { sceneQuality } from "./site-quality"
 import { solidTile } from "./site-textures"
 import type { Feature, PlacedPlot, SitePlan } from "./site-types"
 
@@ -92,25 +93,31 @@ export function buildScene3D(
     THREE.MathUtils.degToRad(90 - SUN_ELEVATION),
     THREE.MathUtils.degToRad(SUN_AZIMUTH)
   )
-  const makeSky = () => {
-    const sky = new Sky()
-    const u = sky.material.uniforms
-    u.turbidity.value = 5
-    u.rayleigh.value = 1.4
-    u.mieCoefficient.value = 0.004
-    u.mieDirectionalG.value = 0.82
-    u.sunPosition.value.copy(sunDir)
-    return sky
-  }
-  const sky = makeSky()
-  sky.scale.setScalar(size * 40)
-  scene.add(sky)
+  // The sky never changes, so its scattering shader runs once into a cube
+  // texture that is both the backdrop and the source of reflections,
+  // rather than over every sky pixel on every frame.
+  const sky = new Sky()
+  const u = sky.material.uniforms
+  u.turbidity.value = 5
+  u.rayleigh.value = 1.4
+  u.mieCoefficient.value = 0.004
+  u.mieDirectionalG.value = 0.82
+  u.sunPosition.value.copy(sunDir)
+  sky.scale.setScalar(100)
+  const skyScene = new THREE.Scene()
+  skyScene.add(sky)
+  const hdr =
+    renderer.extensions.has("EXT_color_buffer_half_float") ||
+    renderer.extensions.has("EXT_color_buffer_float")
+  const skyTarget = new THREE.WebGLCubeRenderTarget(sceneQuality.skyFace, {
+    type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+  })
+  new THREE.CubeCamera(1, 1000, skyTarget).update(renderer, skyScene)
+  sky.geometry.dispose()
+  sky.material.dispose()
+  scene.background = skyTarget.texture
   const pmrem = new THREE.PMREMGenerator(renderer)
-  const envScene = new THREE.Scene()
-  const envSky = makeSky()
-  envSky.scale.setScalar(50)
-  envScene.add(envSky)
-  const env = pmrem.fromScene(envScene).texture
+  const env = pmrem.fromCubemap(skyTarget.texture).texture
   scene.environment = env
   scene.environmentIntensity = 0.3
   // Haze only far beyond the park: depth cue without washing out colours.
@@ -121,7 +128,7 @@ export function buildScene3D(
   sun.position.copy(center).addScaledVector(sunDir, size)
   sun.target.position.copy(center)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.mapSize.setScalar(sceneQuality.shadowMapSize)
   const s = size * 0.62
   Object.assign(sun.shadow.camera, {
     left: -s,
@@ -141,25 +148,28 @@ export function buildScene3D(
   ground.rotateX(-Math.PI / 2)
   ground.translate(center.x, -0.05, center.z)
   add(worldUV(ground, 48), surface("grass", "#3f6d2b"))
-  const hillMat = new THREE.MeshStandardMaterial({
-    color: "#46703a",
-    roughness: 1,
-  })
+  // Distant hills, merged into one mesh (one draw call).
+  const hills: THREE.BufferGeometry[] = []
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + (i % 3) * 0.2
     const d = size * (1.9 + (i % 4) * 0.25)
-    const hill = new THREE.Mesh(
-      new THREE.SphereGeometry(size * (0.4 + (i % 5) * 0.06), 24, 12),
-      hillMat
-    )
-    hill.position.set(
+    const hill = sceneQuality.lite
+      ? new THREE.SphereGeometry(size * (0.4 + (i % 5) * 0.06), 16, 8)
+      : new THREE.SphereGeometry(size * (0.4 + (i % 5) * 0.06), 24, 12)
+    hill.scale(1, 0.16 + (i % 3) * 0.04, 1)
+    hill.translate(
       center.x + Math.cos(a) * d,
       -size * 0.04,
       center.z + Math.sin(a) * d
     )
-    hill.scale.y = 0.16 + (i % 3) * 0.04
-    scene.add(hill)
+    hills.push(hill)
   }
+  scene.add(
+    new THREE.Mesh(
+      mergeAll(hills)!,
+      new THREE.MeshStandardMaterial({ color: "#46703a", roughness: 1 })
+    )
+  )
   add(worldUV(flatShape(plan.boundary, 0.02), 48), surface("grass", "#679541"))
 
   const water = new THREE.MeshStandardMaterial({
@@ -339,7 +349,7 @@ export function buildScene3D(
       for (const t of textures) t.dispose()
       env.dispose()
       pmrem.dispose()
-      disposeObject(envScene)
+      skyTarget.dispose()
     },
   }
 }

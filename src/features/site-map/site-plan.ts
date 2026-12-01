@@ -153,6 +153,7 @@ function plantTrees(
       ...p,
       r: inside ? 5 + rnd() * 6 : 7 + rnd() * 9,
       k: (rnd() * 4) | 0,
+      inside,
     })
   }
   for (const avenue of a.avenues) {
@@ -173,6 +174,7 @@ function plantTrees(
               ...p,
               r: 4.6 + rnd() * 1.2,
               k: (i + (side > 0 ? 1 : 0)) % 2,
+              inside: true,
             })
         }
       }

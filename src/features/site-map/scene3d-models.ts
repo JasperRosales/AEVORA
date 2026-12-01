@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { std } from "./scene3d-buildings"
+import { sceneQuality } from "./site-quality"
 import { hashString, PW, seededRandom } from "./site-sections"
 import type { CarPark, Feature, PlacedPlot, Tree } from "./site-types"
 
@@ -48,46 +49,79 @@ function put(
   }
 }
 
-/** Trunks plus three or four overlapping canopy blobs per tree. */
+/**
+ * Trunks plus overlapping canopy clumps per tree. On light devices the
+ * clumps are simpler and fewer, and trees outside the wall cast no shadow
+ * (most of the shadow pass), so they go in meshes of their own.
+ */
 export function trees(list: Tree[], seedKey: string): THREE.Object3D[] {
+  const q = sceneQuality
   const rnd = seededRandom(hashString(`${seedKey}:trees3d`))
   const shades = ["#2f5f22", "#264f1d", "#3b6d29", "#4a6a24"]
-  const blobs = list.map(() => 5 + ((rnd() * 3) | 0))
-  const trunks = instanced(
-    new THREE.CylinderGeometry(1, 1.5, 1, 7),
-    std("#4b3826"),
-    list.length
-  )
-  const canopy = instanced(
-    new THREE.IcosahedronGeometry(1, 1),
-    std("#ffffff", { roughness: 1, flatShading: true }),
-    blobs.reduce((s, b) => s + b, 0)
-  )
-  let c = 0
-  list.forEach((t, i) => {
+  const [lo, hi] = q.canopyClumps
+  const blobs = list.map(() => lo + ((rnd() * (hi - lo + 1)) | 0))
+  const groups = q.outerTreeShadows
+    ? [list.map((_, i) => i)]
+    : [
+        list.flatMap((t, i) => (t.inside ? [i] : [])),
+        list.flatMap((t, i) => (t.inside ? [] : [i])),
+      ]
+  const trunkGeom = new THREE.CylinderGeometry(1, 1.5, 1, q.lite ? 5 : 7)
+  const canopyGeom = q.lite
+    ? new THREE.DodecahedronGeometry(1, 0)
+    : new THREE.IcosahedronGeometry(1, 1)
+  const trunkMat = std("#4b3826")
+  const canopyMat = std("#ffffff", { roughness: 1, flatShading: true })
+
+  // Positions are drawn in list order, so both splits place trees alike.
+  const placed = list.map((t, i) => {
     const trunkH = t.r * 1.15
-    put(trunks, i, t.x, trunkH / 2, t.y, t.r * 0.08, trunkH, t.r * 0.08)
-    // A dome of overlapping clumps: lower ones wide and dark, top ones lit.
-    for (let j = 0; j < blobs[i]; j++) {
+    const clumps = Array.from({ length: blobs[i] }, (_, j) => {
       const up = j / (blobs[i] - 1)
       const a = rnd() * Math.PI * 2
       const d = t.r * (0.55 - up * 0.4) * (0.6 + rnd() * 0.4)
       const s = t.r * (0.5 + rnd() * 0.22) * (1 - up * 0.25)
-      put(
-        canopy,
-        c++,
-        t.x + Math.cos(a) * d,
-        trunkH + t.r * (0.35 + up * 0.85),
-        t.y + Math.sin(a) * d,
+      return {
+        x: t.x + Math.cos(a) * d,
+        y: trunkH + t.r * (0.35 + up * 0.85),
+        z: t.y + Math.sin(a) * d,
         s,
-        s * 0.82,
-        s,
-        shades[t.k],
-        (up - 0.5) * 0.07 + (rnd() - 0.5) * 0.05
-      )
-    }
+        jitter: (up - 0.5) * 0.07 + (rnd() - 0.5) * 0.05,
+      }
+    })
+    return { t, trunkH, clumps }
   })
-  return [trunks, canopy]
+
+  return groups.flatMap((idx, g) => {
+    if (idx.length === 0) return []
+    const shadows = g === 0
+    const trunks = instanced(trunkGeom, trunkMat, idx.length)
+    const canopy = instanced(
+      canopyGeom,
+      canopyMat,
+      idx.reduce((s, i) => s + blobs[i], 0)
+    )
+    trunks.castShadow = canopy.castShadow = shadows
+    let c = 0
+    idx.forEach((i, n) => {
+      const { t, trunkH, clumps } = placed[i]
+      put(trunks, n, t.x, trunkH / 2, t.y, t.r * 0.08, trunkH, t.r * 0.08)
+      for (const b of clumps)
+        put(
+          canopy,
+          c++,
+          b.x,
+          b.y,
+          b.z,
+          b.s,
+          b.s * 0.82,
+          b.s,
+          shades[t.k],
+          b.jitter
+        )
+    })
+    return [trunks, canopy]
+  })
 }
 
 const GRANITE = ["#d9d6cf", "#bdb8ae", "#8f8c86", "#e8e4dc", "#6f6d69"]

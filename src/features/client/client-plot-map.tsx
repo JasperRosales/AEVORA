@@ -47,8 +47,9 @@ export function ClientPlotMap({
           category: p.type,
           groupName: p.group_name ?? undefined,
         })),
-        // Phones are portrait: stack sections rather than spread them wide.
-        { seedKey: cemeteryId, name: cemetery, targetAspect: 0.8 }
+        // The same park as the office map: a cemetery's layout doesn't change
+        // with the screen; the 3D camera frames it for portrait instead.
+        { seedKey: cemeteryId, name: cemetery }
       ),
     [cemeteryPlots, cemeteryId, cemetery]
   )

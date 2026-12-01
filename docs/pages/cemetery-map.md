@@ -63,10 +63,28 @@ underneath; on phones everything stacks.
   pan, right-drag or two fingers to rotate, scroll or pinch to zoom toward
   the cursor; the **tilt** button looks straight down. Clicking a plot selects
   it (white frame + pin); hovering shows its number and status.
+
+  The home view fits the whole park to the actual screen (projecting its
+  corners for the real aspect ratio) and re-fits on resize until you move
+  the camera. On portrait screens it tilts steeper, and a park wider than it
+  is deep turns a quarter so its long side runs up the screen (sections top
+  to bottom, gate on the left). Labels stay inside the screen; when two would
+  overlap, the cemetery name wins, then sections, then landmarks.
+
+  Performance (`site-quality.ts`): the sky is rendered once into a cube that
+  is both backdrop and reflections; the distant hills are one mesh; trees,
+  headstones and plots are instanced. Phones, tablets and low-memory devices
+  (coarse pointer, screen under 600 px, ≤ 4 GB or ≤ 2 cores) get a lighter
+  scene with the same layout: pixel ratio capped at 1.5, 1024 px shadows,
+  simpler three-to-four-clump trees and no tree shadows outside the wall
+  (about 80% fewer triangles). If the browser drops the WebGL context (phones
+  do in the background), the scene rebuilds when it returns, keeping the
+  camera where it was.
 - **2D view**: the same plan as a flat aerial drawing (crisp on low-end
   devices, and the fallback when WebGL isn't available). Plot numbers appear
   once cells are big enough to read. The 3D/2D choice is remembered per
-  browser.
+  browser. The compact (phone) map skips the hidden flat copy that the
+  overview inset and details crop use, since it shows neither.
 - Both views: search by plot number or holder name (flies to the plot),
   **Status / Plot type / Aerial** layers, keyboard control (arrows pan, `+` /
   `-` zoom, `0` shows the whole cemetery, `Esc` clears the selection), a

@@ -74,11 +74,12 @@ cemetery that has an available plot, and can be switched to **List**.
 
 - **Map** (`ClientPlotMap`): the same 3D map the office uses (`SiteMap`,
   with a 2D plan option), generated from the plots and styled per cemetery.
-  On the portal the sections are laid out portrait so plots stay readable;
-  pinch or **+ / −** to zoom, drag to move, two fingers to rotate, and the
-  search box finds a plot by number.
+  It is the same park as the office map (a cemetery's layout doesn't change
+  with the screen); on a phone the 3D camera frames it for portrait and runs
+  the lighter mobile quality. Pinch or **+ / −** to zoom, drag to move, two
+  fingers to rotate, and the search box finds a plot by number.
   - Plots are colored by status — green Available, blue Reserved, red Occupied,
-    yellow Waiting for Checking, grey Unavailable — with a legend.
+    amber Waiting for Checking, grey Unavailable — with a legend.
   - Tapping a plot opens a details sheet with the plot number, cemetery,
     section, row/column, burial type, size, price and status.
   - Only **Available** plots show a **Reserve this plot** button; other statuses

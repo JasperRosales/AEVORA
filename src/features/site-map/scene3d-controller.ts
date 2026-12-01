@@ -3,12 +3,21 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js"
 import { buildScene3D, type Scene3D } from "./scene3d-build"
 import { groundFootprint } from "./scene3d-overlay"
 import type { MapLayer } from "./site-palette"
+import { sceneQuality } from "./site-quality"
 import { PH, PW } from "./site-sections"
 import type { PlacedPlot, Pt, SitePlan } from "./site-types"
 
 const FOV = 38
 const TILT = 0.95
+/** Steepest home tilt, used on tall portrait screens. */
+const TILT_PORTRAIT = 0.6
 const TOP = 0.001
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+/**
+ * Screen room (NDC) the home view fits the park into: the search bar sits
+ * above it and the legend below, so the park is never framed under them.
+ */
+const ROOM = { x: 0.94, top: 0.78, bottom: -0.8 }
 /** A sign this wide on screen is legible, so its floating label steps aside. */
 const SIGN_READABLE_PX = 240
 const ease = (t: number) =>
@@ -46,12 +55,20 @@ export class SiteScene {
     el: HTMLDivElement
     pos: THREE.Vector3
     sign?: number
+    /** Lower wins a collision: the name, then sections, then landmarks. */
+    prio: number
+    /** Size in px, measured the first time it shows. */
+    w: number
+    h: number
   }[] = []
   private pin: HTMLDivElement
   private pinPos: THREE.Vector3 | null = null
   private down: { x: number; y: number; t: number } | null = null
   private hoverAt: { x: number; y: number } | null = null
   private lastFoot = 0
+  /** The user moved the camera since the park was framed. */
+  private touched = false
+  private painted: Parameters<SiteScene["paint"]> | null = null
   top = false
 
   private host: HTMLElement
@@ -66,7 +83,9 @@ export class SiteScene {
       antialias: true,
       powerPreference: "high-performance",
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, sceneQuality.maxPixelRatio)
+    )
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.88
     this.renderer.shadowMap.enabled = true
@@ -83,7 +102,10 @@ export class SiteScene {
       maxPolarAngle: 1.32,
       zoomToCursor: true,
     })
-    this.controls.addEventListener("start", () => (this.anim = null))
+    this.controls.addEventListener("start", () => {
+      this.anim = null
+      this.touched = true
+    })
     this.controls.addEventListener("change", () => (this.dirty = true))
 
     const white = new THREE.MeshBasicMaterial({ color: "#ffffff" })
@@ -108,6 +130,29 @@ export class SiteScene {
     el.addEventListener("pointermove", this.onMove)
     el.addEventListener("pointerleave", this.onLeave)
     el.addEventListener("contextmenu", (e) => e.preventDefault())
+    el.addEventListener("webglcontextlost", this.onContextLost)
+    el.addEventListener("webglcontextrestored", this.onContextRestored)
+    this.loop()
+  }
+
+  /** Phones drop the GPU context in the background or under memory
+   *  pressure: wait for it instead of leaving a dead canvas. */
+  private onContextLost = (e: Event) => {
+    e.preventDefault()
+    cancelAnimationFrame(this.raf)
+  }
+
+  /** Rebuild everything on the new context, keeping the camera where it was. */
+  private onContextRestored = () => {
+    const plan = this.plan
+    const pose = this.pose()
+    this.s3d = null
+    this.plan = null
+    if (plan) {
+      this.setPlan(plan)
+      this.apply(pose)
+      if (this.painted) this.paint(...this.painted)
+    }
     this.loop()
   }
 
@@ -122,16 +167,20 @@ export class SiteScene {
       this.s3d.scene.add(this.frame)
       this.controls.maxDistance = this.s3d.size * 2
       this.controls.minDistance = 25
-      this.camera.far = this.s3d.size * 60
+      this.camera.far = this.s3d.size * 14
       this.camera.updateProjectionMatrix()
       this.buildLabels(plan)
     }
     this.plan = plan
-    if (reframe) this.home(false)
+    if (reframe) {
+      this.touched = false
+      this.home(false)
+    }
     this.dirty = true
   }
 
   paint(plots: PlacedPlot[], layer: MapLayer, visible: Set<string> | null) {
+    this.painted = [plots, layer, visible]
     this.s3d?.update(plots, layer, visible)
     this.dirty = true
   }
@@ -188,38 +237,118 @@ export class SiteScene {
     this.dirty = true
   }
 
+  /**
+   * Home tilt: the usual oblique view on landscape screens, steeper on
+   * portrait ones, where a shallow view spends half the screen on sky.
+   */
+  private tilt(): number {
+    if (this.top) return TOP
+    const t = THREE.MathUtils.clamp((this.camera.aspect - 0.5) / 0.5, 0, 1)
+    return THREE.MathUtils.lerp(TILT_PORTRAIT, TILT, t)
+  }
+
+  /**
+   * The closest pose at this tilt that shows the whole park inside the
+   * screen room: projects the park's corners for the real aspect ratio
+   * (so a phone frames it as well as a monitor) and centres them.
+   */
+  private framing(phi: number, theta: number): Pose {
+    const B = this.plan!.bounds
+    const corners: THREE.Vector3[] = []
+    for (const x of [B.x, B.x + B.w])
+      for (const z of [B.y, B.y + B.h])
+        for (const h of [0, 16]) corners.push(new THREE.Vector3(x, h, z))
+    const cam = this.camera.clone()
+    const target = new THREE.Vector3(B.x + B.w / 2, 0, B.y + B.h / 2)
+    const v = new THREE.Vector3()
+    const place = (r: number) => {
+      cam.position.copy(target).add(v.setFromSphericalCoords(r, phi, theta))
+      cam.lookAt(target)
+      cam.updateMatrixWorld()
+    }
+    const extent = () => {
+      const e = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }
+      for (const c of corners) {
+        v.copy(c).project(cam)
+        if (v.z > 1) return null
+        e.x0 = Math.min(e.x0, v.x)
+        e.x1 = Math.max(e.x1, v.x)
+        e.y0 = Math.min(e.y0, v.y)
+        e.y1 = Math.max(e.y1, v.y)
+      }
+      return e
+    }
+    const fits = (r: number) => {
+      place(r)
+      const e = extent()
+      return (
+        !!e &&
+        e.x0 >= -ROOM.x &&
+        e.x1 <= ROOM.x &&
+        e.y0 >= ROOM.bottom &&
+        e.y1 <= ROOM.top
+      )
+    }
+    let radius = Math.max(B.w, B.h)
+    for (let pass = 0; pass < 3; pass++) {
+      let lo = 10
+      let hi = Math.max(B.w, B.h) * 20
+      for (let i = 0; i < 28; i++) {
+        const mid = (lo + hi) / 2
+        if (fits(mid)) hi = mid
+        else lo = mid
+      }
+      radius = hi
+      // Re-centre: move the target to the ground point under the box's
+      // offset from the middle of the screen room, then fit again.
+      place(radius)
+      const e = extent()
+      if (!e) break
+      const off = new THREE.Vector2(
+        (e.x0 + e.x1) / 2,
+        (e.y0 + e.y1) / 2 - (ROOM.top + ROOM.bottom) / 2
+      )
+      if (Math.abs(off.x) + Math.abs(off.y) < 0.01) break
+      this.ray.setFromCamera(off, cam)
+      const hit = new THREE.Vector3()
+      if (this.ray.ray.intersectPlane(GROUND, hit)) target.set(hit.x, 0, hit.z)
+    }
+    return { target, radius, phi, theta }
+  }
+
+  /**
+   * Home heading: looking north from the gate, except on a portrait screen
+   * with a wide park, which turns a quarter so the park's long side runs
+   * up the screen (sections read top to bottom, the gate on the left) and
+   * fills it instead of a thin strip across the middle.
+   */
+  private heading(): number {
+    const B = this.plan!.bounds
+    return this.camera.aspect < 0.85 && B.w > B.h * 1.05 ? Math.PI / 2 : 0
+  }
+
   /** Frames the whole park, tilted (or straight down in top view). */
   home(animate = true) {
-    if (!this.plan) return
-    const B = this.plan.bounds
-    const aspect = this.camera.aspect || 1.5
-    const half = Math.tan(THREE.MathUtils.degToRad(FOV / 2))
-    const span = Math.max(
-      B.h * (this.top ? 1 : 0.78),
-      (B.w / aspect) * (this.top ? 1 : 0.92)
-    )
-    this.go(
-      {
-        target: new THREE.Vector3(
-          B.x + B.w / 2,
-          0,
-          B.y + B.h / 2 + (this.top ? 0 : B.h * 0.04)
-        ),
-        radius: (span / 2 / half) * 1.04,
-        phi: this.top ? TOP : TILT,
-        theta: 0,
-      },
-      animate
-    )
+    if (!this.plan || !this.s3d) return
+    const pose = this.framing(this.tilt(), this.heading())
+    // A narrow portrait screen needs the camera further back than a wide
+    // one; let the zoom-out limit follow, or the controls would clamp it.
+    this.controls.maxDistance = Math.max(this.s3d.size * 2, pose.radius * 1.3)
+    this.go(pose, animate)
   }
 
   setTop(top: boolean) {
     this.top = top
+    this.touched = true
     const p = this.pose()
-    this.go({ ...p, phi: top ? TOP : TILT, theta: top ? 0 : p.theta }, true)
+    this.go(
+      { ...p, phi: this.tilt(), theta: top ? this.heading() : p.theta },
+      true
+    )
   }
 
   flyTo(x: number, y: number) {
+    this.touched = true
     const p = this.pose()
     this.go(
       {
@@ -232,10 +361,12 @@ export class SiteScene {
   }
 
   centerOn(x: number, y: number) {
+    this.touched = true
     this.go({ ...this.pose(), target: new THREE.Vector3(x, 0, y) }, false)
   }
 
   zoomBy(factor: number) {
+    this.touched = true
     const p = this.pose()
     const r = THREE.MathUtils.clamp(
       p.radius * factor,
@@ -246,6 +377,7 @@ export class SiteScene {
   }
 
   panBy(dx: number, dy: number) {
+    this.touched = true
     const p = this.pose()
     const k = p.radius / 900
     const fwd = new THREE.Vector3(-Math.sin(p.theta), 0, -Math.cos(p.theta))
@@ -264,20 +396,32 @@ export class SiteScene {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    // Until the user moves, keep the park framed for the real screen shape
+    // (the first frame may have been laid out before the canvas had a size).
+    if (!this.touched && this.plan) this.home(false)
     this.dirty = true
   }
 
   private buildLabels(plan: SitePlan) {
     for (const l of this.labels) l.el.remove()
-    this.labels = plan.labels.map((l) => {
-      const el = document.createElement("div")
-      el.className = "sm3-label"
-      el.textContent = l.text
-      el.style.background = l.tone
-      this.labelLayer.append(el)
-      const at = l.at ?? { x: l.x, y: l.y, h: 6 }
-      return { el, pos: new THREE.Vector3(at.x, at.h, at.y), sign: l.sign }
-    })
+    this.labels = plan.labels
+      .map((l) => {
+        const el = document.createElement("div")
+        el.className = "sm3-label"
+        el.textContent = l.text
+        el.style.background = l.tone
+        this.labelLayer.append(el)
+        const at = l.at ?? { x: l.x, y: l.y, h: 6 }
+        return {
+          el,
+          pos: new THREE.Vector3(at.x, at.h, at.y),
+          sign: l.sign,
+          prio: l.sign ? 0 : l.fitWidth ? 1 : 2,
+          w: 0,
+          h: 0,
+        }
+      })
+      .sort((a, b) => a.prio - b.prio)
   }
 
   /** Screen width in pixels of a level span `width` long centred on `pos`. */
@@ -288,6 +432,53 @@ export class SiteScene {
     b.project(this.camera)
     if (a.z > 1 || b.z > 1) return 0
     return (Math.hypot(b.x - a.x, b.y - a.y) / 2) * w
+  }
+
+  /**
+   * Places the labels in priority order, kept inside the screen; a label
+   * that would cover one already placed waits until there is room.
+   */
+  private placeLabels(w: number, h: number) {
+    const taken: { x0: number; y0: number; x1: number; y1: number }[] = []
+    const v = new THREE.Vector3()
+    for (const l of this.labels) {
+      const hide = () => (l.el.style.display = "none")
+      if (l.sign && this.onScreenWidth(l.pos, l.sign, w) > SIGN_READABLE_PX) {
+        hide()
+        continue
+      }
+      v.copy(l.pos).project(this.camera)
+      if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) {
+        hide()
+        continue
+      }
+      l.el.style.display = ""
+      if (!l.w) {
+        l.w = l.el.offsetWidth
+        l.h = l.el.offsetHeight
+      }
+      const x0 = THREE.MathUtils.clamp(
+        ((v.x + 1) / 2) * w - l.w / 2,
+        6,
+        Math.max(6, w - l.w - 6)
+      )
+      const y0 = ((1 - v.y) / 2) * h - l.h
+      const box = { x0, y0, x1: x0 + l.w, y1: y0 + l.h }
+      if (
+        taken.some(
+          (t) =>
+            box.x0 < t.x1 + 4 &&
+            box.x1 > t.x0 - 4 &&
+            box.y0 < t.y1 + 2 &&
+            box.y1 > t.y0 - 2
+        )
+      ) {
+        hide()
+        continue
+      }
+      taken.push(box)
+      l.el.style.transform = `translate(${x0}px, ${y0}px)`
+    }
   }
 
   private project(
@@ -330,11 +521,7 @@ export class SiteScene {
     this.renderer.render(this.s3d.scene, this.camera)
     const w = this.host.clientWidth
     const h = this.host.clientHeight
-    for (const l of this.labels) {
-      if (l.sign && this.onScreenWidth(l.pos, l.sign, w) > SIGN_READABLE_PX)
-        l.el.style.display = "none"
-      else this.project(l.pos, l.el, w, h)
-    }
+    this.placeLabels(w, h)
     if (this.pinPos) this.project(this.pinPos, this.pin, w, h)
     const now = performance.now()
     if (now - this.lastFoot > 120) {
@@ -404,6 +591,8 @@ export class SiteScene {
     el.removeEventListener("pointerup", this.onUp)
     el.removeEventListener("pointermove", this.onMove)
     el.removeEventListener("pointerleave", this.onLeave)
+    el.removeEventListener("webglcontextlost", this.onContextLost)
+    el.removeEventListener("webglcontextrestored", this.onContextRestored)
     this.controls.dispose()
     this.s3d?.dispose()
     for (const l of this.labels) l.el.remove()

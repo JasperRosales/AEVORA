@@ -195,8 +195,9 @@ export function SiteMap({
       ) : (
         <SitePlanView {...viewProps} />
       )}
-      {view === "3d" && (
-        // The overview inset and the details crop reuse the flat drawing.
+      {view === "3d" && !compact && (
+        // The overview inset and the details crop reuse the flat drawing;
+        // the compact (phone) map has neither, so it skips the copy.
         <svg
           aria-hidden="true"
           className="pointer-events-none absolute h-0 w-0 overflow-hidden"

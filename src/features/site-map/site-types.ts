@@ -83,6 +83,8 @@ export interface Tree {
   r: number
   /** Foliage shade, 0–3. */
   k: number
+  /** Inside the park wall (outer trees may skip shadows on light devices). */
+  inside?: boolean
 }
 
 export interface SiteLabel {
