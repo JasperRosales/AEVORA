@@ -197,37 +197,6 @@ export interface NewPlot {
   groupName?: string
 }
 
-export interface MapPlaceholderPlacement {
-  row: number
-  column: number
-  plotId: string
-}
-
-export interface CemeteryMapPlaceholder {
-  rows: number
-  columns: number
-  placements: MapPlaceholderPlacement[]
-}
-
-export function fetchMapPlaceholder(
-  cemeteryId: string
-): Promise<CemeteryMapPlaceholder> {
-  return apiGet<CemeteryMapPlaceholder>(
-    `/cemeteries/${encodeURIComponent(cemeteryId)}/map-placeholder`
-  )
-}
-
-export function saveMapPlaceholder(
-  cemeteryId: string,
-  input: CemeteryMapPlaceholder
-): Promise<CemeteryMapPlaceholder> {
-  return apiSend<CemeteryMapPlaceholder>(
-    "PUT",
-    `/cemeteries/${encodeURIComponent(cemeteryId)}/map-placeholder`,
-    input
-  )
-}
-
 export interface NewReservation {
   clientId: string
   plotId: string
