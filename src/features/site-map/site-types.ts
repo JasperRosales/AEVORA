@@ -70,7 +70,8 @@ export interface Plaza {
   x: number
   y: number
   r: number
-  surface: "gravel" | "lawn" | "paving"
+  /** "asphalt" is a turning circle at the end of a road, drawn as road. */
+  surface: "gravel" | "lawn" | "paving" | "asphalt"
 }
 
 export interface CarPark extends Rect {

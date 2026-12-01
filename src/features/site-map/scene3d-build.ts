@@ -195,8 +195,19 @@ export function buildScene3D(
     gravel,
     14
   )
+  const disc = (x: number, z: number, r: number, y: number) => {
+    const d = new THREE.CircleGeometry(r, 56)
+    d.rotateX(-Math.PI / 2)
+    d.translate(x, y, z)
+    return d
+  }
+  const turns = plan.plazas.filter((z) => z.surface === "asphalt")
   addMerged(
-    plan.roads.map((r) => ribbon(r.pts, r.width + 4, 0.22, r.closed)),
+    [
+      ...plan.roads.map((r) => ribbon(r.pts, r.width + 4, 0.22, r.closed)),
+      // Turning-circle kerbs sit with the road kerbs, under the asphalt.
+      ...turns.map((z) => disc(z.x, z.y, z.r + 2, 0.22)),
+    ],
     new THREE.MeshStandardMaterial({ color: "#c9c4b3", roughness: 0.9 })
   )
   const asphalt = surface("asphalt", "#6c6f6b", 0.88)
@@ -213,15 +224,23 @@ export function buildScene3D(
   )
 
   const paving = surface("gravel", "#d8d1c3", 0.8)
-  plan.plazas.forEach((z, i) => {
-    const disc = new THREE.CircleGeometry(z.r, 56)
-    disc.rotateX(-Math.PI / 2)
-    disc.translate(z.x, 0.32 + i * 0.02, z.y)
-    add(
-      worldUV(disc, z.surface === "lawn" ? 48 : 14),
-      z.surface === "lawn" ? lawn : z.surface === "gravel" ? gravel : paving
-    )
-  })
+  // Turning circles cover the centre-line dashes where the road ends.
+  addMerged(
+    turns.map((z) => disc(z.x, z.y, z.r, 0.32)),
+    asphalt,
+    16
+  )
+  plan.plazas
+    .filter((z) => z.surface !== "asphalt")
+    .forEach((z, i) => {
+      add(
+        worldUV(
+          disc(z.x, z.y, z.r, 0.32 + i * 0.02),
+          z.surface === "lawn" ? 48 : 14
+        ),
+        z.surface === "lawn" ? lawn : z.surface === "gravel" ? gravel : paving
+      )
+    })
   for (const c of plan.carParks) {
     const lot = new THREE.PlaneGeometry(c.w, c.h)
     lot.rotateX(-Math.PI / 2)

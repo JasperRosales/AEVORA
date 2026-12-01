@@ -165,6 +165,33 @@ function lake({ drafts, rnd }: StyleInput): Arrangement {
   }
 }
 
+/** Radius of the terrace road's bends. */
+const BEND = 30
+/** Turning circle at a dead end of the terrace road (road is 12 wide). */
+const TURN_R = 13
+/** From the road's centre line out to the wall. */
+const WALL_GAP = 44
+
+/**
+ * A hairpin from (x, y0) down to (x, y1), bulging to `side` (±1) by BEND:
+ * a quarter bend, a straight run, a quarter bend back. Only the points in
+ * between are returned; the two ends belong to the bands it joins.
+ */
+function switchback(x: number, y0: number, y1: number, side: 1 | -1): Pt[] {
+  const r = Math.min(BEND, (y1 - y0) / 2 - 1)
+  const steps = 8
+  const out: Pt[] = []
+  for (let i = 1; i <= steps; i++) {
+    const t = -Math.PI / 2 + side * (i / steps) * (Math.PI / 2)
+    out.push({ x: x + Math.cos(t) * r, y: y0 + r + Math.sin(t) * r })
+  }
+  for (let i = 0; i < steps; i++) {
+    const t = Math.PI / 2 - side * (1 - i / steps) * (Math.PI / 2)
+    out.push({ x: x + Math.cos(t) * r, y: y1 - r + Math.sin(t) * r })
+  }
+  return out
+}
+
 /**
  * Floral terraces: staggered rows of sections strung along one winding road,
  * flowerbeds lining the road and a fountain roundabout by the entrance.
@@ -214,32 +241,34 @@ function terraces({ drafts, targetAspect, rnd }: StyleInput): Arrangement {
   const left = Math.min(-80, ...xs) - 34
   const right = Math.max(80, ...xs) + 34
 
-  // One serpentine road: along each band, U-turning at alternate ends.
-  // The last band is split around the fountain roundabout.
+  // One serpentine road: along each band, switching back at alternate ends
+  // round tight bends, so it never bulges out to the wall. The last band is
+  // split around the fountain roundabout.
   const pts: Pt[] = []
   const tail: Pt[] = []
+  const last = roadY.length - 1
+  const edge = fountainR + 8
   roadY.forEach((ry, k) => {
     const [a, b] = k % 2 ? [right, left] : [left, right]
-    const next = roadY[k + 1]
-    if (next === undefined) {
-      const edge = fountainR + 8
+    if (k === last) {
       pts.push({ x: a, y: ry }, { x: Math.sign(a) * edge, y: ry })
       tail.push({ x: Math.sign(b) * edge, y: ry }, { x: b, y: ry })
       return
     }
     pts.push({ x: a, y: ry }, { x: b, y: ry })
-    const r = (next - ry) / 2
-    const side = k % 2 ? -1 : 1
-    for (let i = 1; i < 12; i++) {
-      const t = -Math.PI / 2 + (i / 12) * Math.PI
-      pts.push({ x: b + side * Math.cos(t) * r, y: ry + r + Math.sin(t) * r })
-    }
+    pts.push(...switchback(b, ry, roadY[k + 1], k % 2 ? -1 : 1))
   })
-  const fy = roadY[roadY.length - 1]
+  const fy = roadY[last]
   const gate = { x: 0, y: fy + 120 }
+  // One row of sections leaves both free ends on the left with no bend there:
+  // join them into a loop. Otherwise the ends finish in turning circles.
+  const loop = last === 1
+  const ends = loop ? [] : [pts[0], tail[tail.length - 1]]
   const roads: Line[] = [
-    { pts, width: 12, dashed: true },
-    { pts: tail, width: 12, dashed: true },
+    ...(loop
+      ? [[...tail, ...switchback(left, roadY[0], fy, -1).reverse(), ...pts]]
+      : [pts, tail]
+    ).map((line) => ({ pts: line, width: 12, dashed: true })),
     { pts: circlePts(0, fy, fountainR + 8, 36), closed: true, width: 12 },
     {
       pts: [
@@ -282,17 +311,29 @@ function terraces({ drafts, targetAspect, rnd }: StyleInput): Arrangement {
       }
     }
   }
-  const wall = { x: left - 60, y: -40, w: right - left + 120, h: gate.y + 40 }
+  // The wall keeps a steady distance from the road, its corners following
+  // the bends. Bends sit on the right after band 0, 2…, on the left after 1, 3….
+  const reachL = left - (loop || last >= 2 ? BEND : TURN_R + 2)
+  const reachR = right + (last >= 1 ? BEND : TURN_R + 2)
+  const wall = {
+    x: reachL - WALL_GAP,
+    y: -40,
+    w: reachR - reachL + 2 * WALL_GAP,
+    h: gate.y + 40,
+  }
   return {
     beds,
     roads,
     walks: [],
     water: [],
     islands: [],
-    plazas: [{ x: 0, y: fy, r: fountainR, surface: "paving" }],
+    plazas: [
+      { x: 0, y: fy, r: fountainR, surface: "paving" },
+      ...ends.map((p) => ({ ...p, r: TURN_R, surface: "asphalt" as const })),
+    ],
     features,
     carParks: [{ x: 40, y: gate.y - 64, w: 100, h: 46 }],
-    boundary: roundedRectPts(wall, 70),
+    boundary: roundedRectPts(wall, BEND + WALL_GAP),
     gate,
     avenues: [],
     treeDensity: { inside: 0.45, outside: 0.95 },

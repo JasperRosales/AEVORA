@@ -154,6 +154,10 @@ export function buildScenery(P: SitePlan, p: string): string {
   for (const isl of P.islands)
     g += `<path d="${polyD(isl, true)}" fill="#86b45a" stroke="#d8c9a0" stroke-width="2"/><path d="${polyD(isl, true)}" fill="url(#${p}grass)"/>`
   for (const w of P.walks) g += walk(p, w)
+  // Turning circles: kerb under the roads, asphalt over the centre line.
+  const turns = P.plazas.filter((z) => z.surface === "asphalt")
+  for (const z of turns)
+    g += `<circle cx="${f(z.x)}" cy="${f(z.y)}" r="${f(z.r + 2)}" fill="#c9c4b3"/>`
   for (const r of P.roads) g += road(p, r)
   const dashed = P.roads
     .filter((r) => r.dashed)
@@ -161,7 +165,10 @@ export function buildScenery(P: SitePlan, p: string): string {
     .join("")
   if (dashed)
     g += `<path d="${dashed}" fill="none" stroke="#efe9d2" stroke-width=".8" stroke-dasharray="7 9" opacity=".7"/>`
+  for (const z of turns)
+    g += `<circle cx="${f(z.x)}" cy="${f(z.y)}" r="${f(z.r)}" fill="#7d807c"/><circle cx="${f(z.x)}" cy="${f(z.y)}" r="${f(z.r)}" fill="url(#${p}asph)"/>`
   for (const z of P.plazas) {
+    if (z.surface === "asphalt") continue
     const base =
       z.surface === "lawn"
         ? "#86b45a"
